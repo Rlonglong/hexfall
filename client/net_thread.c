@@ -58,6 +58,7 @@ struct net_thread {
     netsim_cfg inbound;
     uint64_t state_since_ms, next_flush_ms, next_ping_ms, arrival_ms;
     int pings_sent;
+    int server_left;  // a BYE came: start over once the receiving is done
     held_packet held[HELD_SLOTS];
     mq_item batch[DRAIN_BATCH];
 };
@@ -100,10 +101,19 @@ static void on_message(hf_client *cl, uint8_t type, rbuf *payload, const uint8_t
         n->st.snapshots_received++;
         return;
     }
+    if (type == MSG_BYE) {
+        // Acted on in run_state_machine: the socket this came in on is still
+        // being read here.
+        msg_bye m;
+        if (hf_get_bye(payload, &m))
+            n->server_left = 1;
+        return;
+    }
     if (!hf_msg_is_reliable(type) || n->st.state == NET_RESYNCING)
         return;  // while resyncing, the main thread will get a fresh copy of everything
     if (type == MSG_WELCOME) {
         n->st.server_version = 0;
+        n->st.server_closed = 0;
         n->st.token = cl->token;
         n->st.player_id = cl->player_id;
         n->st.sessions++;
@@ -205,6 +215,19 @@ static void drain_pipe(net_thread *n)
 
 static void run_state_machine(net_thread *n, uint64_t now_ms)
 {
+    if (n->server_left) {
+        // The server is shutting down. One more packet acknowledges its BYE,
+        // so it need not wait for us; then start over until it is back. While
+        // resyncing, that happens anyway once the main thread has caught up.
+        n->server_left = 0;
+        n->st.server_closed = 1;
+        hf_log("net[%s]: the server is shutting down", n->name);
+        if (n->st.state != NET_RESYNCING) {
+            hf_client_flush(&n->client, now_ms);
+            open_session(n, NET_RECONNECTING, now_ms);
+            return;
+        }
+    }
     switch (n->st.state) {
     case NET_CONNECTING:
     case NET_RECONNECTING:

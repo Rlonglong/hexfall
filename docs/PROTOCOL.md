@@ -58,9 +58,11 @@ The cookie is `u16 time slot | top 48 bits of SipHash-2-4(key, address ‖ port 
 | 2 | READY | reliable | `u8 ready` |
 | 3 | INPUT | unreliable | `u8 n` (at most 4, newest first), each: `u16 seq`, `i8 mx`, `i8 mz`, `u8 buttons` (pressed since the previous sample: 1 jump, 2 dive, 4 shove) |
 | 4 | PING | unreliable | `u32 client_ms` |
-| 5 | BYE | reliable | `u8 reason` |
+| 5 | BYE | reliable | `u8 reason` (0 leaving, 1 the server is shutting down) |
 
 `mx` and `mz` are a direction in world space. A client converts "stick up" to "the way the camera faces" before sending.
+
+BYE goes both ways. A client says it when the player quits; in a round, that counts as falling out, and the slot is freed at once instead of being kept for a reconnect. The server says it, with reason 1, to every client when it shuts down, and waits up to a second for the acknowledgements. Clients then find out at once rather than after the 4 s timeout, and keep trying to connect until the server is back.
 
 ## Server → client
 

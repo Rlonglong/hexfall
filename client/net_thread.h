@@ -20,7 +20,7 @@
 //
 //     Connection states. Only the network thread changes them:
 //
-//       CONNECTING --WELCOME--> CONNECTED --4 s without packets--> RECONNECTING --WELCOME--> CONNECTED
+//       CONNECTING --WELCOME--> CONNECTED --4 s without packets, or BYE--> RECONNECTING --WELCOME--> CONNECTED
 //                                   |
 //                                   +--events queue full--> RESYNCING
 //
@@ -31,6 +31,10 @@
 //     queue, and reconnects with its session token. The server keeps the same
 //     player and sends WELCOME and the whole board again, from which the main
 //     thread rebuilds its state. Any state can go to STOPPED via net_stop().
+//
+//     BYE from the server: it is shutting down. The network thread acknowledges
+//     it, so the server need not wait, and starts over at once as after a lost
+//     connection; it gets back in when the server is restarted.
 ///////////////////////////////////////////////////////////////////////////////////
 
 typedef enum { NET_CONNECTING, NET_CONNECTED, NET_RECONNECTING, NET_RESYNCING, NET_STOPPED } net_state;
@@ -53,6 +57,7 @@ typedef struct {
     uint64_t events_queued, snapshots_received, outbox_refused;
     netsim_cfg inbound;                         // disturbance applied to received packets
     uint8_t server_version;                     // the server speaks this other protocol version; 0 if not
+    int server_closed;                          // the server said BYE (it shut down); 0 from the next WELCOME
 } net_status;
 
 typedef struct net_thread net_thread;

@@ -16,8 +16,9 @@
 // UDP socket, so it doubles as a load generator: hexfall-bot -n 100. They
 // play from what the server tells them: the board from TILES/TILE_EVENTS,
 // and where they and the others are from snapshots. They shove whoever is
-// close in front of them, and dive when a jump is about to fall short. A bot that hears nothing from the
-// server for LOST_MS starts a new session, as the game client does, so the
+// close in front of them, and dive when a jump is about to fall short. A bot
+// that hears nothing from the server for LOST_MS, or hears that it is
+// shutting down (BYE), starts a new session, as the game client does, so the
 // bots carry on when the server is restarted.
 ///////////////////////////////////////////////////////////////////////////////////
 
@@ -50,6 +51,7 @@ typedef struct {
     int place, rounds, wins;
     int joined;  // welcomed at least once
     int lost;    // starting over, not welcomed back yet
+    int bye;     // the server is shutting down: start over at the next tick
     int failed;
 } bot;
 
@@ -185,6 +187,12 @@ static void on_msg(hf_client *cl, uint8_t type, rbuf *p, const uint8_t *msg, siz
         if (hf_get_error(p, &m))
             hf_log("%s: server says %s", b->name, m.text);
         b->failed = 1;
+        break;
+    }
+    case MSG_BYE: {
+        msg_bye m;
+        if (hf_get_bye(p, &m))
+            b->bye = 1;
         break;
     }
     default:
@@ -420,7 +428,13 @@ int main(int argc, char **argv)
             for (int i = 0; i < count; i++) {
                 bot *b = &bots[i];
                 b->now_ms = now_ms;
-                if (b->joined && !b->failed && now_ms - b->net.last_recv_ms > LOST_MS) {
+                if (b->bye && !b->failed) {
+                    hf_log("%s: the server is shutting down, starting over", b->name);
+                    hf_client_flush(&b->net, now_ms);  // acknowledges the BYE
+                    b->bye = 0;
+                    b->lost = 1;
+                    reconnect(b, &pfds[i], (struct sockaddr *)&addr, addr_len);
+                } else if (b->joined && !b->failed && now_ms - b->net.last_recv_ms > LOST_MS) {
                     if (!b->lost)
                         hf_log("%s: no packets for %d s, starting over", b->name, LOST_MS / 1000);
                     b->lost = 1;

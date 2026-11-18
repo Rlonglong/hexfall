@@ -112,6 +112,7 @@ int main(int argc, char **argv)
         }
     }
     hf_log("shutting down");
+    udp_shutdown(fd);
     close(fd);
     return 0;
 }

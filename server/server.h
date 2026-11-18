@@ -50,6 +50,7 @@ int udp_open(uint16_t port);
 void udp_receive(int fd, uint64_t now_ms);  // also sends PONGs immediately
 void udp_flush(int fd, uint64_t now_ms);
 void udp_maintain(uint64_t now_ms);
+void udp_shutdown(int fd);  // says BYE to every client and waits a moment for the acknowledgements
 void udp_stats(char *out, size_t cap);
 
 #endif

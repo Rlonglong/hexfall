@@ -38,7 +38,7 @@ main thread                                         network thread
 Only the network thread changes the state; the main thread reads it from the status copy.
 
 ```
-CONNECTING --WELCOME--> CONNECTED --4 s without packets--> RECONNECTING --WELCOME--> CONNECTED
+CONNECTING --WELCOME--> CONNECTED --4 s without packets, or BYE--> RECONNECTING --WELCOME--> CONNECTED
                             |
                             +--event queue full--> RESYNCING --queue drained--> RECONNECTING
 ```

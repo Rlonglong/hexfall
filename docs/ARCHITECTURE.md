@@ -44,6 +44,7 @@ The class is a property of the message type (`hf_msg_is_reliable()`), shared by 
 - **Handshake.** A client's first packets carry session 0 and a HELLO. The server matches them by source address, replies with WELCOME carrying a random 64-bit token, and from then on the client puts the token in every packet.
 - **Changing networks.** The server recognises clients by token, not by address. When a phone moves from Wi-Fi to cellular, or a NAT picks a new external port, the server sees the right token from a new address and simply updates the address.
 - **Losing a connection.** After 4 seconds without a packet the connection is considered lost. The player's slot is kept for 15 seconds; a HELLO carrying the latest token within that time reclaims the same player.
+- **Shutting down.** On Ctrl-C the server sends BYE to every client and waits up to a second for the acknowledgements, resending as usual. Clients learn at once that the server is gone, instead of after the 4 s timeout, and keep trying to connect until it is back.
 - **Every connection gets a fresh token,** even one that reclaims a player. Packets still in flight from the old connection then carry a token nobody owns and are dropped as stale, instead of mixing their sequence numbers and acknowledgements into the new connection's reliability state.
 - **Heartbeats.** Both sides send at least one packet per tick (33 ms), carrying acknowledgements at minimum, so no separate heartbeat message is needed. This also keeps NAT mappings on the client's side alive.
 

@@ -64,6 +64,7 @@ enum hf_msg_type {
 enum hf_client_kind { CLIENT_DESKTOP = 0, CLIENT_PHONE = 1, CLIENT_BOT = 2 };
 enum hf_phase { PHASE_LOBBY = 0, PHASE_COUNTDOWN = 1, PHASE_PLAYING = 2, PHASE_RESULT = 3 };
 enum hf_error_code { ERR_VERSION = 1, ERR_FULL = 2, ERR_KICKED = 3 };
+enum hf_bye_reason { BYE_LEAVING = 0, BYE_SHUTDOWN = 1 };  // a client leaves; the server shuts down
 
 enum { BTN_JUMP = 1, BTN_DIVE = 2, BTN_SHOVE = 4 };    // input_sample.buttons
 enum { RP_READY = 1, RP_ALIVE = 2, RP_CONNECTED = 4 };  // room_player.flags

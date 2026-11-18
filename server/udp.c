@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -11,10 +12,13 @@
 #include "server.h"
 #include "util.h"
 
-#define FLUSH_MAX_PACKETS 4  // per connection per tick, when there is a backlog
+#define FLUSH_MAX_PACKETS 4     // per connection per tick, when there is a backlog
+#define SHUTDOWN_WAIT_MS 1000   // the longest a shutdown waits for its goodbyes to be acknowledged
+#define SHUTDOWN_FLUSH_MS 33    // meanwhile a packet per connection this often, as in a tick
 
 static conn conns[MAX_CONNS];
 static hf_cookie_key cookie_key;
+static int shutting_down;  // only acknowledgements count now: no new connections, no messages
 static struct {
     uint64_t rx, tx, malformed, stale, refused, cookies, versions;
 } stats;
@@ -173,7 +177,7 @@ typedef struct {
 static void deliver(void *ctx, const uint8_t *msg, size_t len)
 {
     delivery *d = ctx;
-    if (d->c->close_at_ms || d->c->kill)
+    if (shutting_down || d->c->close_at_ms || d->c->kill)
         return;
     rbuf r;
     uint8_t type;
@@ -235,6 +239,8 @@ static void handle_datagram(int fd, const uint8_t *buf, size_t n, const struct s
         // Not connected yet. Nothing is kept for an address until a packet
         // from it carries the cookie we sent there (cookie.h); without one,
         // or with a stale one, it gets a cookie and nothing else.
+        if (shutting_down)
+            return;  // no new clients now
         if (!hf_cookie_check(&cookie_key, (const struct sockaddr *)from, session, now_ms)) {
             send_cookie(fd, from, from_len, now_ms);
             return;
@@ -342,6 +348,51 @@ void udp_maintain(uint64_t now_ms)
         hf_log("%s %s", conn_addr_str(c), why);
         c->used = 0;
     }
+}
+
+// Tells every client that the server is going away, so that none of them
+// waits CONN_TIMEOUT_MS to find out. Then it keeps sending, which resends the
+// BYE as usual, until every client has acknowledged it or SHUTDOWN_WAIT_MS
+// has passed; a client that is already gone only costs the wait.
+void udp_shutdown(int fd)
+{
+    uint8_t buf[16];
+    wbuf w;
+    wb_init(&w, buf, sizeof buf);
+    hf_put_bye(&w, &(msg_bye){.reason = BYE_SHUTDOWN});
+    shutting_down = 1;
+    int told[MAX_CONNS] = {0}, count = 0;
+    for (int i = 0; i < MAX_CONNS; i++) {
+        conn *c = &conns[i];
+        if (c->used && !c->kill && !c->close_at_ms) {
+            conn_send(c, buf, w.len);
+            told[i] = 1;
+            count++;
+        }
+    }
+
+    uint64_t now_ms = hf_now_ms(), give_up = now_ms + SHUTDOWN_WAIT_MS;
+    int waiting = count;
+    while (waiting > 0 && now_ms < give_up) {
+        udp_flush(fd, now_ms);
+        for (uint64_t next = now_ms + SHUTDOWN_FLUSH_MS; (now_ms = hf_now_ms()) < next;) {
+            netsim_flush(now_ms);
+            int timeout = (int)(next - now_ms), delayed = netsim_wait_ms(now_ms);
+            if (delayed >= 0 && delayed < timeout)
+                timeout = delayed;
+            struct pollfd pfd = {.fd = fd, .events = POLLIN};
+            if (poll(&pfd, 1, timeout) > 0 && (pfd.revents & POLLIN))
+                udp_receive(fd, hf_now_ms());  // acknowledgements; nothing else is acted on
+        }
+        waiting = 0;
+        for (int i = 0; i < MAX_CONNS; i++) {
+            const conn *c = &conns[i];
+            waiting += told[i] && c->used && !c->kill && c->rel.oldest_id != c->rel.next_id;
+        }
+    }
+    netsim_flush(UINT64_MAX);  // nothing may stay behind in a delay queue
+    if (count)
+        hf_log("said goodbye to %d client%s, %d acknowledged", count, count == 1 ? "" : "s", count - waiting);
 }
 
 void udp_stats(char *out, size_t cap)
