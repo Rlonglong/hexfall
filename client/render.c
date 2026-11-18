@@ -1237,6 +1237,7 @@ static void draw_hud(const world *w, const interp_view *v, const net_status *st,
         pill(update, 20, SIGNAL, WHITE);
     } else if (st->state != NET_CONNECTED || !w->welcomed) {
         const char *what = st->state == NET_RESYNCING      ? "Catching up with the server..."
+                           : st->server_closed             ? "The server has shut down. Waiting for it to come back..."
                            : st->state == NET_RECONNECTING ? "Connection lost, reconnecting..."
                                                            : "Connecting...";
         pill(what, 20, SIGNAL, WHITE);
