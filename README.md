@@ -62,7 +62,7 @@ Play with the desktop client (WASD or arrow keys to move, and run straight for a
 ./build/hexfall-client --port 8080 --name alice
 ```
 
-Connect from another machine with `--host <address or domain>`.
+Connect from another machine with `--host <address or domain>`; the server prints its addresses when it starts. On macOS, allow incoming connections when the firewall asks.
 
 ## Hosting a public server
 

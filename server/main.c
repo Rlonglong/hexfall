@@ -1,4 +1,8 @@
+#include <arpa/inet.h>
 #include <errno.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -17,6 +21,31 @@ static void on_signal(int sig)
 {
     (void)sig;
     stop = 1;
+}
+
+// Players on other machines need this machine's address, so print every IPv4
+// address of a network interface that is up, with what to type to join.
+static void log_addresses(int port)
+{
+    struct ifaddrs *list;
+    if (getifaddrs(&list) != 0)
+        return;
+    int shown = 0;
+    for (struct ifaddrs *a = list; a; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET)
+            continue;
+        if (!(a->ifa_flags & IFF_UP) || !(a->ifa_flags & IFF_RUNNING) || (a->ifa_flags & IFF_LOOPBACK))
+            continue;
+        const struct sockaddr_in *in = (const void *)a->ifa_addr;
+        char ip[INET_ADDRSTRLEN];
+        if (!inet_ntop(AF_INET, &in->sin_addr, ip, sizeof ip))
+            continue;
+        hf_log("join from another machine with --host %s --port %d   (%s)", ip, port, a->ifa_name);
+        shown++;
+    }
+    freeifaddrs(list);
+    if (!shown)
+        hf_log("no network connection: only this machine can join (--host 127.0.0.1 --port %d)", port);
 }
 
 static void usage(const char *argv0)
@@ -65,6 +94,7 @@ int main(int argc, char **argv)
     }
     hf_log("hexfall server: UDP port %d, %d ticks/s, game starts with %d+ players", port, SIM_TICK_HZ,
            min_players);
+    log_addresses(port);
     if (ns.loss > 0 || ns.delay_ms > 0 || ns.jitter_ms > 0)
         hf_log("network disturbance on: loss %.0f%%, delay %d ms, jitter %d ms", ns.loss * 100, ns.delay_ms,
                ns.jitter_ms);
