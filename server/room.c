@@ -166,6 +166,34 @@ static player *free_slot(void)
     return NULL;
 }
 
+static int name_taken(const player *p)
+{
+    for (int i = 0; i < HF_MAX_PLAYERS; i++)
+        if (R.p[i].used && &R.p[i] != p && !strcmp(R.p[i].name, p->name))
+            return 1;
+    return 0;
+}
+
+// Two players with one name could not be told apart on screen, so a second
+// "alice" becomes "alice 2", a third "alice 3", and so on. A name that is
+// already as long as it may be loses its end to the number, never half of a
+// UTF-8 character.
+static void make_name_unique(player *p)
+{
+    char base[HF_NAME_MAX + 1];
+    snprintf(base, sizeof base, "%s", p->name);
+    for (int n = 2; name_taken(p); n++) {
+        char suffix[8];
+        size_t extra = (size_t)snprintf(suffix, sizeof suffix, " %d", n), keep = strlen(base);
+        if (keep + extra > HF_NAME_MAX) {
+            keep = HF_NAME_MAX - extra;
+            while (keep > 0 && ((unsigned char)base[keep] & 0xC0) == 0x80)
+                keep--;
+        }
+        snprintf(p->name, sizeof p->name, "%.*s%s", (int)keep, base, suffix);
+    }
+}
+
 static void on_hello(conn *c, rbuf *payload, uint64_t now_ms)
 {
     msg_hello m;
@@ -209,6 +237,7 @@ static void on_hello(conn *c, rbuf *payload, uint64_t now_ms)
             snprintf(p->name, sizeof p->name, "%s", m.name);
         else
             snprintf(p->name, sizeof p->name, "Player %u", p->id);
+        make_name_unique(p);
     }
     p->c = c;
     p->lost_ms = 0;
