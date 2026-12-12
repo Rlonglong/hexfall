@@ -74,6 +74,32 @@ Each player is connected, disconnected but within the grace period, or removed. 
 
 For the first 2 s of a round the floor holds: nothing that is stepped on starts to fall, so everybody can find their feet. While PLAYING, the ROOM message's `phase_end_tick` is the tick the floor starts to give way. Back in the lobby the board is whole again, so the lobby and the countdown already show the next round's.
 
+## State × message tables
+
+The server is a set of handlers: every packet, message and timer runs one to completion and nothing waits on a client. What a handler does depends on two states: the connection's (`server/udp.c`) and the room's phase (`server/room.c`).
+
+Per connection, for every packet that arrives and every timeout:
+
+| Connection | Packet without a valid cookie or token | Packet with a valid cookie | HELLO | READY, INPUT, PING | BYE | Timeouts |
+|---|---|---|---|---|---|---|
+| None | Reply with a cookie and keep nothing; an unknown token is dropped as stale | Create a connection → handshaking | — | — | — | — |
+| Handshaking | Reply with a cookie | The same connection | New player, or the player its token reclaims → WELCOME and TILES → connected | Ignored | Ignored | No HELLO within 5 s, or 4 s of silence: dropped |
+| Connected | — | — | Ignored: it already has a player | To the room (table below) | Slot freed at once, no grace → closing | 4 s of silence: dropped, the player kept 15 s for a reconnect |
+| Closing | — | — | Ignored | Ignored | Ignored | 0.3 s, enough to acknowledge the BYE: removed |
+
+A packet from a connected client that comes from a new address moves the connection there: the token, not the address, says who it is. On Ctrl-C every connection gets a BYE, and new cookies are no longer answered.
+
+Per room phase, for the messages of a connected client and for the clock:
+
+| Phase | HELLO | READY | INPUT | PING | BYE / connection lost | Tick |
+|---|---|---|---|---|---|---|
+| LOBBY | Joins, not ready | Ready or not; ROOM to all | Held, not simulated | PONG at once | Leaves the room / slot kept 15 s, not ready | Enough players and all ready → COUNTDOWN |
+| COUNTDOWN | Joins, not ready → LOBBY | Not ready → LOBBY | Held, not simulated | PONG at once | Too few left → LOBBY | 3 s → PLAYING: every connected player is on the board |
+| PLAYING | Joins and watches until the next round; a reconnect takes its bean back | Recorded, no effect | One per tick moves the bean | PONG at once | Falls out / bean stands still, stays on the board | Simulate; falls → ELIMINATED; one left → RESULT |
+| RESULT | Joins for the next round | Cleared when the lobby returns | Ignored | PONG at once | Leaves the room / slot kept 15 s | 5 s → LOBBY: board whole, nobody ready |
+
+A HELLO of another protocol version gets ERROR 1 in any phase, and one that finds all 32 slots taken gets ERROR 2.
+
 ## Inputs and prediction
 
 - A client sends one INPUT per tick. Every input sample has a sequence number, and each INPUT repeats the newest four samples, so losing a packet loses no input.
