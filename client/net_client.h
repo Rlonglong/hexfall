@@ -3,11 +3,11 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <sys/socket.h>
 #include <sys/types.h>
 
 #include "protocol.h"
 #include "reliable.h"
+#include "sock.h"
 
 ///////////////////////////////////////////////////////////////////////////////////
 // The desktop side of the UDP transport: one socket, the reliability layer,

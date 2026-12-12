@@ -17,7 +17,8 @@ Built as the final project for the Network Programming course at NYCU.
 - [x] Fault injection (packet loss, delay, jitter) for testing and demos
 - [x] Client network thread with NTP-style clock sync, stress-tested and checked with ThreadSanitizer
 - [x] Desktop client (raylib), steps 1 to 3: plays a full round; other players are drawn between snapshots (no, a fixed or an adaptive delay), our own is predicted and reconciled with the server
-- [ ] Desktop client: network overlay
+- [x] Desktop client: network panel (F1)
+- [ ] Windows desktop client: cross-compiles with MinGW-w64, still to be tried on Windows
 - [ ] Browser client over a hand-written WebSocket server
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design; [docs/PROTOCOL.md](docs/PROTOCOL.md) specifies every message.
@@ -33,6 +34,16 @@ make
 ```bash
 make test
 ```
+
+### Windows
+
+The desktop client also runs on Windows. It is cross-compiled on macOS or Linux with MinGW-w64 (`brew install mingw-w64`) against raylib's MinGW build ([raylib-5.5_win64_mingw-w64.zip](https://github.com/raysan5/raylib/releases/tag/5.5), unpacked anywhere):
+
+```bash
+make windows RAYLIB_WIN=path/to/raylib-5.5_win64_mingw-w64
+```
+
+That makes `build/hexfall-windows.zip` with two files: `hexfall-client.exe`, linked statically so that nothing else has to be installed, and `play.bat`, which asks for the server's address and your name and starts the game. Only the client is ported; the server runs on macOS or Linux.
 
 `make asan` rebuilds everything with AddressSanitizer and UndefinedBehaviorSanitizer and runs the tests again, including a fuzz pass over the message decoders. `make stress` runs a server, bots and many client network threads that stall on purpose; `make tsan` runs the threaded tests under ThreadSanitizer.
 

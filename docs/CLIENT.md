@@ -31,7 +31,7 @@ main thread                                         network thread
 - **Two kinds of inbound channel, like the two kinds of message.** Reliable messages must not be lost, so they queue in a FIFO. Only recent snapshots matter, so they go into a ring that overwrites the oldest.
 - **Packets are timestamped by the network thread** the moment they arrive. Timestamping them when the main thread gets to them would add up to a frame (16 ms) of error to clock sync and interpolation.
 - **No lock is held while calling out, and no code holds two locks at once,** so the channels cannot deadlock. `make tsan` runs the queue test and the stress test under ThreadSanitizer.
-- **Waking the network thread.** `poll()` watches the socket and the read end of a pipe. `net_send()` queues a message and writes one byte to the pipe, so an input goes out immediately instead of at the next tick. This is the classic self-pipe technique.
+- **Waking the network thread.** `poll()` watches the socket and the read end of a pipe. `net_send()` queues a message and writes one byte to the pipe, so an input goes out immediately instead of at the next tick. This is the classic self-pipe technique. On Windows, where `poll()` (`WSAPoll`) takes sockets only, the pipe is a UDP socket on 127.0.0.1 that sends to itself (`common/sock.c`).
 
 ## Connection states
 

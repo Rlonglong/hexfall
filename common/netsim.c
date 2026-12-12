@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "protocol.h"
+#include "sock.h"
 #include "util.h"
 
 #define QUEUE_SLOTS 4096
@@ -31,7 +32,7 @@ static void raw_send(int fd, const void *buf, size_t len, const struct sockaddr 
 
 void netsim_set(netsim_cfg c) { cfg = c; }
 
-void netsim_send(int fd, const void *buf, size_t len, const struct sockaddr *to, socklen_t tolen,
+void netsim_send(int fd, const void *buf, size_t len, const struct sockaddr *to, unsigned tolen,
                  uint64_t now_ms)
 {
     if (cfg.loss > 0 && hf_random01() < cfg.loss)

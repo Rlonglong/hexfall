@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,6 +182,17 @@ static int parse_inbound(const char *s, netsim_cfg *out)
     return 1;
 }
 
+// raylib's own messages: its warnings, and which graphics card and OpenGL
+// version it got, which tells a slow software renderer from a real one.
+static void raylib_log(int level, const char *text, va_list args)
+{
+    char line[256];
+    vsnprintf(line, sizeof line, text, args);
+    const char *t = line + strspn(line, " >");
+    if (level >= LOG_WARNING || !strncmp(t, "Renderer:", 9) || !strncmp(t, "Version:", 8))
+        hf_log("raylib: %s", t);
+}
+
 static void usage(const char *argv0)
 {
     fprintf(stderr,
@@ -194,7 +206,7 @@ static void usage(const char *argv0)
 int main(int argc, char **argv)
 {
     const char *host = "127.0.0.1", *port = "8080";
-    const char *name = getenv("USER") ? getenv("USER") : "player";
+    const char *name = getenv("USER") ? getenv("USER") : getenv("USERNAME") ? getenv("USERNAME") : "player";
     int auto_ready = 0, auto_keys = 0, shots = 0, shots_taken = 0, bad_network = 0, predicting = 1;
     interp_mode mode = INTERP_ADAPTIVE;
     interp_guess guess = GUESS_KEEP;
@@ -238,8 +250,17 @@ int main(int argc, char **argv)
     }
     net_set_inbound(net, inbound);
 
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-    SetTraceLogLevel(LOG_WARNING);
+    // A Retina Mac needs the high-DPI flag for a sharp picture. Elsewhere it
+    // only multiplies the pixels drawn under display scaling (2.25 times at
+    // 150%), and raylib's support for it on Windows has had scaling bugs.
+#ifdef __APPLE__
+    unsigned hidpi = FLAG_WINDOW_HIGHDPI;
+#else
+    unsigned hidpi = 0;
+#endif
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | hidpi | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    SetTraceLogCallback(raylib_log);
+    SetTraceLogLevel(LOG_INFO);
     InitWindow(1280, 720, "Hex Fall");
     SetTargetFPS(60);
     SetExitKey(KEY_NULL);  // ESC lets go of the mouse; the window closes as any other

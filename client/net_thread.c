@@ -1,13 +1,9 @@
 #include "net_thread.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "clock_sync.h"
 #include "net_client.h"
@@ -37,7 +33,7 @@ struct net_thread {
     char name[HF_NAME_MAX + 1];
     uint8_t kind;
     pthread_t thread;
-    int wake[2];  // self-pipe: the main thread writes, the network thread polls
+    int wake[2];  // the main thread pokes, the network thread polls (sock.h)
     int ready;    // INIT_* bits: what net_start managed to set up, so teardown undoes exactly that
 
     // Channels; each has its own lock (msg_queue.h).
@@ -137,7 +133,7 @@ static void open_session(net_thread *n, net_state state, uint64_t now_ms)
     if (n->client.fd >= 0)
         hf_client_close(&n->client);
     if (hf_client_open(&n->client, (struct sockaddr *)&n->addr, n->addr_len, on_message, n) != 0) {
-        hf_log("net[%s]: socket: %s", n->name, strerror(errno));
+        hf_log("net[%s]: socket: %s", n->name, hf_sock_error());
         n->client.fd = -1;  // retried after RETRY_MS
     } else {
         hf_client_hello(&n->client, n->name, n->kind, n->st.token);
@@ -204,13 +200,6 @@ static int drain_outbox(net_thread *n)
         total += (int)got;
     }
     return total;
-}
-
-static void drain_pipe(net_thread *n)
-{
-    uint8_t buf[64];
-    while (read(n->wake[0], buf, sizeof buf) > 0)
-        ;
 }
 
 static void run_state_machine(net_thread *n, uint64_t now_ms)
@@ -333,13 +322,13 @@ static void *run(void *arg)
             {.fd = n->client.fd, .events = POLLIN},  // a negative fd is ignored by poll
             {.fd = n->wake[0], .events = POLLIN},
         };
-        if (poll(p, 2, wait_ms(n, now_ms)) < 0 && errno != EINTR) {
-            hf_log("net[%s]: poll: %s", n->name, strerror(errno));
+        if (hf_sock_poll(p, 2, wait_ms(n, now_ms)) < 0 && !hf_sock_interrupted()) {
+            hf_log("net[%s]: poll: %s", n->name, hf_sock_error());
             break;
         }
         now_ms = hf_now_ms();
         if (p[1].revents & POLLIN)
-            drain_pipe(n);
+            hf_wake_drain(n->wake);
         if (p[0].revents)
             receive(n, now_ms);
         release_held(n, now_ms);
@@ -364,12 +353,7 @@ static void *run(void *arg)
 
 // ===== main thread side =====
 
-static void wake_up(net_thread *n)
-{
-    uint8_t b = 1;
-    ssize_t r = write(n->wake[1], &b, 1);  // EAGAIN: a wake-up is already pending
-    (void)r;
-}
+static void wake_up(net_thread *n) { hf_wake_poke(n->wake); }
 
 static void destroy(net_thread *n)
 {
@@ -381,9 +365,7 @@ static void destroy(net_thread *n)
         mq_ring_destroy(&n->snapshots);
     if (n->ready & INIT_STATUS)
         pthread_mutex_destroy(&n->status_lock);
-    for (int i = 0; i < 2; i++)
-        if (n->wake[i] >= 0)
-            close(n->wake[i]);
+    hf_wake_close(n->wake);
     free(n);
 }
 
@@ -405,13 +387,10 @@ net_thread *net_start(const net_config *cfg)
     n->st.state = NET_CONNECTING;
     n->published = n->st;
 
-    if (pipe(n->wake) != 0) {
-        n->wake[0] = n->wake[1] = -1;
+    if (hf_wake_open(n->wake) != 0) {
         destroy(n);
         return NULL;
     }
-    for (int i = 0; i < 2; i++)
-        fcntl(n->wake[i], F_SETFL, fcntl(n->wake[i], F_GETFL) | O_NONBLOCK);
     size_t events = cfg->event_capacity ? cfg->event_capacity : 1024;
     if (mq_fifo_init(&n->outbox, 256) == 0)
         n->ready |= INIT_OUTBOX;

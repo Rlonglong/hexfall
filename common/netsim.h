@@ -3,7 +3,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <sys/socket.h>
+
+struct sockaddr;
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Optional fault injection on outgoing UDP packets: drop some, delay the rest
@@ -22,8 +23,10 @@ typedef struct {
 
 void netsim_set(netsim_cfg cfg);
 
-// to == NULL sends on a connected socket.
-void netsim_send(int fd, const void *buf, size_t len, const struct sockaddr *to, socklen_t tolen,
+// to == NULL sends on a connected socket. tolen is a socklen_t, spelled so
+// that this header needs no socket headers (net_thread.h, so raylib code,
+// includes it).
+void netsim_send(int fd, const void *buf, size_t len, const struct sockaddr *to, unsigned tolen,
                  uint64_t now_ms);
 void netsim_flush(uint64_t now_ms);
 int netsim_wait_ms(uint64_t now_ms);  // until the next delayed packet is due; -1 if none

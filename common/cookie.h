@@ -2,7 +2,8 @@
 #define HF_COOKIE_H
 
 #include <stdint.h>
-#include <sys/socket.h>
+
+#include "sock.h"
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Address cookies: proof that a peer receives what is sent to its address.

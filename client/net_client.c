@@ -1,11 +1,7 @@
 #include "net_client.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <netdb.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "netsim.h"
 #include "util.h"
@@ -15,6 +11,7 @@
 
 int hf_resolve(const char *host, const char *port, struct sockaddr_storage *out, socklen_t *len)
 {
+    hf_sock_startup();
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
@@ -31,17 +28,16 @@ int hf_client_open(hf_client *cl, const struct sockaddr *server, socklen_t len, 
                    void *user)
 {
     memset(cl, 0, sizeof *cl);
-    cl->fd = socket(server->sa_family, SOCK_DGRAM, 0);
+    cl->fd = hf_udp_socket(server->sa_family);
     if (cl->fd < 0)
         return -1;
     // A connected UDP socket: send() needs no address, and recv() only ever
     // returns packets from the server.
     if (connect(cl->fd, server, len) != 0) {
-        close(cl->fd);
+        hf_sock_close(cl->fd);
         cl->fd = -1;
         return -1;
     }
-    fcntl(cl->fd, F_SETFL, fcntl(cl->fd, F_GETFL) | O_NONBLOCK);
     rel_init(&cl->rel);
     cl->on_msg = fn;
     cl->user = user;
@@ -95,8 +91,8 @@ static void deliver(void *ctx, const uint8_t *msg, size_t len)
 ssize_t hf_client_recv_datagram(hf_client *cl, uint8_t *buf, size_t cap)
 {
     for (;;) {
-        ssize_t n = recv(cl->fd, buf, cap, 0);
-        if (n >= 0 || errno != EINTR)
+        ssize_t n = recv(cl->fd, (void *)buf, cap, 0);
+        if (n >= 0 || !hf_sock_interrupted())
             return n;  // -1: EAGAIN, or ECONNREFUSED while nothing listens on the server port
     }
 }
@@ -174,7 +170,7 @@ void hf_client_close(hf_client *cl)
 {
     if (cl->fd >= 0) {
         netsim_forget_fd(cl->fd);
-        close(cl->fd);
+        hf_sock_close(cl->fd);
     }
     cl->fd = -1;
 }

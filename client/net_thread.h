@@ -12,8 +12,8 @@
 // synchronisation and reconnecting. The main thread never touches any of
 // that; it uses only the functions below, which go through four channels:
 //
-//       outbox     main -> network   messages to send (FIFO); a byte on the
-//                                    self-pipe wakes the network thread at once
+//       outbox     main -> network   messages to send (FIFO); a byte on a pipe
+//                                    (on Windows, a socket) wakes the network thread
 //       events     network -> main   reliable messages, in order (FIFO, never drops)
 //       snapshots  network -> main   the newest snapshots (ring, oldest overwritten)
 //       status     network -> main   a copy of net_status, refreshed every loop

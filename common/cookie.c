@@ -1,6 +1,5 @@
 #include "cookie.h"
 
-#include <netinet/in.h>
 #include <string.h>
 
 #include "siphash.h"
