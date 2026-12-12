@@ -13,7 +13,7 @@
 #include "net_client.h"
 #include "util.h"
 
-#define FLUSH_MS 33           // at least one packet per tick: acks and heartbeat
+#define FLUSH_MS 66           // the longest without a packet: acks and heartbeat
 #define CONN_TIMEOUT_MS 4000  // same as the server's
 #define RETRY_MS 3000         // a handshake that gets no WELCOME starts over
 #define PING_FAST_MS 100      // a quick burst after connecting so the clock settles fast
@@ -349,7 +349,9 @@ static void *run(void *arg)
         run_state_machine(n, now_ms);
         queued += maybe_ping(n, now_ms);
         // Send at once when something was queued (an input or a ping should
-        // not wait for the next tick); otherwise once per tick for acks.
+        // not wait for the next tick). The game queues an input every tick, so
+        // the timer only fires when it stops, as while a window is dragged:
+        // then a packet every two ticks carries the acks and says we are here.
         if (queued || now_ms >= n->next_flush_ms) {
             hf_client_flush(&n->client, now_ms);
             n->next_flush_ms = now_ms + FLUSH_MS;

@@ -46,7 +46,7 @@ The class is a property of the message type (`hf_msg_is_reliable()`), shared by 
 - **Losing a connection.** After 4 seconds without a packet the connection is considered lost. The player's slot is kept for 15 seconds; a HELLO carrying the latest token within that time reclaims the same player.
 - **Shutting down.** On Ctrl-C the server sends BYE to every client and waits up to a second for the acknowledgements, resending as usual. Clients learn at once that the server is gone, instead of after the 4 s timeout, and keep trying to connect until it is back.
 - **Every connection gets a fresh token,** even one that reclaims a player. Packets still in flight from the old connection then carry a token nobody owns and are dropped as stale, instead of mixing their sequence numbers and acknowledgements into the new connection's reliability state.
-- **Heartbeats.** Both sides send at least one packet per tick (33 ms), carrying acknowledgements at minimum, so no separate heartbeat message is needed. This also keeps NAT mappings on the client's side alive.
+- **Heartbeats.** The server sends every client a packet each tick (33 ms), and a playing client sends an INPUT each tick. When a client has nothing to send, for instance while its window is being dragged, it still sends a packet every 66 ms carrying acknowledgements. So no separate heartbeat message is needed, and the client's NAT mapping stays alive.
 
 ## The server loop (`server/main.c`)
 

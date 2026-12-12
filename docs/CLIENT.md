@@ -14,7 +14,7 @@ The desktop client is built in four steps, each playable on its own and each sho
 | | Main thread (raylib) | Network thread |
 |---|---|---|
 | Owns | window, keyboard, game state, prediction, interpolation, drawing | UDP socket, reliability layer, clock sync, reconnecting |
-| Rhythm | 60 frames per second; one input every 33 ms | `poll()` on the socket and a wake-up pipe; at least one packet per 33 ms |
+| Rhythm | 60 frames per second; one input every 33 ms | `poll()` on the socket and a wake-up pipe; sends what is queued at once, and a packet at least every 66 ms |
 | Never does | touch the socket | call raylib or change game state |
 
 Every piece of data has exactly one thread that writes it. The threads exchange copies through four channels (`client/msg_queue.c`), each guarded by its own mutex:
