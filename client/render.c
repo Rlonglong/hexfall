@@ -100,11 +100,17 @@ static const char *const BODY_FONTS[] = {
     "/Library/Fonts/Arial Unicode.ttf",
     "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "C:/Windows/Fonts/arialuni.ttf",  // Windows; raylib cannot read .ttc collections like msjh.ttc
+    "C:/Windows/Fonts/kaiu.ttf",      // traditional Chinese
+    "C:/Windows/Fonts/simhei.ttf",    // simplified Chinese
+    "C:/Windows/Fonts/arial.ttf",
     NULL,
 };
 static const char *const DISPLAY_FONTS[] = {
     "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+    "C:/Windows/Fonts/bahnschrift.ttf",  // a DIN design, Windows 10 and later
+    "C:/Windows/Fonts/arialbd.ttf",
     NULL,
 };
 
@@ -1195,10 +1201,10 @@ static void draw_hud(const world *w, const interp_view *v, const net_status *st,
             last_count = left;
             count_seen_ms = now_ms;
         }
-        float pop = 1 + 0.35f * clampf(1 - (float)(now_ms - count_seen_ms) / 250.0f, 0, 1);
-        char digit[8];
+        float swell = 1 + 0.35f * clampf(1 - (float)(now_ms - count_seen_ms) / 250.0f, 0, 1);
+        char digit[12];
         snprintf(digit, sizeof digit, "%d", left);
-        big(digit, sw / 2, sh * 0.32f, 150 * pop, AMBER, AMBER_INK);
+        big(digit, sw / 2, sh * 0.32f, 150 * swell, AMBER, AMBER_INK);
         break;
     }
     case PHASE_PLAYING: {
