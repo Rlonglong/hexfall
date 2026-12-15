@@ -49,7 +49,7 @@ enum hf_msg_type {
     MSG_READY = 2,
     MSG_INPUT = 3,
     MSG_PING = 4,
-    MSG_BYE = 5,
+    MSG_BYE = 5,  // the server sends it too, when it shuts down
     // server -> client
     MSG_WELCOME = 64,
     MSG_PONG = 65,
