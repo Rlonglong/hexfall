@@ -94,22 +94,24 @@ Per room phase, for the messages of a connected client and for the clock:
 | Phase | HELLO | READY | INPUT | PING | BYE / connection lost | Tick |
 |---|---|---|---|---|---|---|
 | LOBBY | Joins, not ready | Ready or not; ROOM to all | Held, not simulated | PONG at once | Leaves the room / slot kept 15 s, not ready | Enough players and all ready → COUNTDOWN |
-| COUNTDOWN | Joins, not ready → LOBBY | Not ready → LOBBY | Held, not simulated | PONG at once | Too few left → LOBBY | 3 s → PLAYING: every connected player is on the board |
+| COUNTDOWN | Joins, not ready → LOBBY | Not ready → LOBBY | Held, not simulated | PONG at once | Too few left → LOBBY | 3 s → PLAYING: the first 32 connected players in line are on the board, the rest watch |
 | PLAYING | Joins and watches until the next round; a reconnect takes its bean back | Recorded, no effect | One per tick moves the bean | PONG at once | Falls out / bean stands still, stays on the board | Simulate; falls → ELIMINATED; one left → RESULT |
 | RESULT | Joins for the next round | Cleared when the lobby returns | Ignored | PONG at once | Leaves the room / slot kept 15 s | 5 s → LOBBY: board whole, nobody ready |
 
-A HELLO of another protocol version gets ERROR 1 in any phase, and one that finds all 32 slots taken gets ERROR 2.
+A HELLO of another protocol version gets ERROR 1 in any phase, and one that finds all 64 slots taken gets ERROR 2.
+
+The room holds 64 players and a round 32, so everybody stands in one line. A round takes the connected players at the front of it, and they go to the back once it starts: whoever sat a round out plays the next one, and whoever joins goes to the back. ROOM marks the players who sit out with the waiting flag.
 
 ## Inputs and prediction
 
 - A client sends one INPUT per tick. Every input sample has a sequence number, and each INPUT repeats the newest four samples, so losing a packet loses no input.
-- The server queues samples and consumes exactly one per tick (`common/input_queue.c`). When none is waiting, the stick stays where it was but a button press (jump, dive, shove) is not repeated. When a burst arrives after a stall, it skips the oldest samples but keeps any button press.
+- The server queues samples and consumes exactly one per tick (`common/input_queue.c`). When none is waiting, the stick and a held sprint stay as they were but a button press (jump, dive, shove) is not repeated. When a burst arrives after a stall, it skips the oldest samples but keeps any button press.
 - Every snapshot tells the client which input sequence number its player was last simulated with (`ack_input`). The desktop client predicts its own player with the same queue rules and physics, and replays its inputs from that point when a snapshot arrives (see [CLIENT.md](CLIENT.md)).
 - **Shoves are judged at the server's present, with no rewinding.** A shove hits whoever is in front of the shover at the tick the server uses the input. Shooters usually rewind the world to what the shooter saw, because the shooter sees everybody in the past. Here the client draws the players near its own at its own present (predicted), which is exactly that tick, so there is nothing to rewind to, and a player is never shoved from a spot they had already left on their own screen. The cost is the guess: someone who turned away within the last round trip is missed, though they looked hit.
 
 ## Moves
 
-- **Sprint:** running straight at full tilt for about a second goes from 8 to 11 units per second; turning, letting go or a bump ends it.
+- **Sprint:** a held button (on the desktop, W tapped twice and held): at full tilt it goes from 8 to 11 units per second in about a third of a second; letting go, turning or a bump ends it.
 - **Jump:** keeps the speed it took off with; the stick does nothing in the air.
 - **Dive:** throws the bean forward at 12 units per second, on the floor the way the stick points, in the air the way it faces (once per jump, the only way to change a jump in flight). It lands on its belly, slides, and lies there for 0.5 s, stick and buttons dead, while the tiles under it start to fall.
 - **Shove:** everybody within 3 units and 70 degrees either side of the way it points goes away at least 10 units per second and off their feet, so they cannot steer until they land; once a second.
