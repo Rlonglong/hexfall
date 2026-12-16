@@ -24,7 +24,12 @@ typedef struct {
     float yaw;         // the camera's angle around the vertical: 0 looks from +z toward -z
     float pitch;       // how steeply the chase camera looks down, radians
     int mouse_look;    // the mouse is held by the window and turns the camera
+    int result_open;   // the last round's standings are up, until a click or ENTER
 } render_options;
+
+// The standings come up this long after a round ends: first a moment to see
+// the winner with the crown. A click before that does not close them.
+#define RESULT_BOARD_DELAY_MS 1200
 
 void render_init(void);  // after InitWindow()
 void render_frame(const world *w, const interp *ip, const predict *pr, const net_status *st,
