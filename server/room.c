@@ -12,9 +12,9 @@
 // who decides where everybody is, which tile fell and who is out; clients
 // send inputs and draw what they are told.
 //
-//       LOBBY --(enough players, all ready)--> COUNTDOWN --(3 s)--> PLAYING
-//         ^                                       |                    |
-//         +------(someone left or un-readied)-----+      (one left) RESULT --(5 s)--> LOBBY
+//       LOBBY --(enough players, the round's all ready)--> COUNTDOWN --(3 s)--> PLAYING
+//         ^                                                   |                    |
+//         +-----------(someone left or un-readied)------------+      (one left) RESULT --(5 s)--> LOBBY
 //
 //     For the first START_GRACE_TICKS of a round the floor holds (the arena's
 //     armed_tick): everybody can find their feet before tiles start to fall.
@@ -24,7 +24,8 @@
 //     The room holds HF_MAX_ROOM players, a round HF_MAX_PLAYERS. Everybody
 //     stands in one line: a round takes the connected players at the front of
 //     it, and they go to the back once it starts, so whoever sat a round out
-//     plays the next one. Who joins goes to the back too.
+//     plays the next one. Who joins goes to the back too. Only the players
+//     of the next round have to be ready; whoever sits it out need not be.
 ///////////////////////////////////////////////////////////////////////////////////
 
 #define TICK_HZ SIM_TICK_HZ
@@ -590,19 +591,21 @@ void room_tick(uint64_t now_ms)
 {
     R.tick++;
     expire_lost_players(now_ms);
-    int connected = 0, ready = 0;
-    for (int i = 0; i < HF_MAX_ROOM; i++)
-        if (R.p[i].used && R.p[i].c) {
-            connected++;
-            ready += R.p[i].ready;
-        }
+    // Enough players for the next round, and all of them ready.
+    int go = 0;
+    if (R.phase == PHASE_LOBBY || R.phase == PHASE_COUNTDOWN) {
+        int pick[HF_MAX_ROOM], n = pick_round(pick), ready = 0;
+        for (int i = 0; i < HF_MAX_ROOM; i++)
+            ready += pick[i] && R.p[i].ready;
+        go = n >= R.min_players && ready == n;
+    }
     switch (R.phase) {
     case PHASE_LOBBY:
-        if (connected >= R.min_players && ready == connected)
+        if (go)
             set_phase(PHASE_COUNTDOWN, R.tick + COUNTDOWN_TICKS);
         break;
     case PHASE_COUNTDOWN:
-        if (connected < R.min_players || ready < connected)
+        if (!go)
             set_phase(PHASE_LOBBY, 0);
         else if (R.tick >= R.phase_end_tick)
             start_round();
@@ -627,8 +630,9 @@ void room_tick(uint64_t now_ms)
 
 void room_stats(char *out, size_t cap)
 {
-    int players = 0, connected = 0, ready = 0, alive = 0, watching = 0;
+    int players = 0, connected = 0, ready = 0, alive = 0, watching = 0, pick[HF_MAX_ROOM];
     char waiting[64] = "";
+    pick_round(pick);
     for (int i = 0; i < HF_MAX_ROOM; i++) {
         const player *p = &R.p[i];
         if (!p->used)
@@ -638,7 +642,7 @@ void room_stats(char *out, size_t cap)
         ready += p->c && p->ready;
         alive += p->playing && p->body.alive;
         watching += p->c && !p->playing && R.phase == PHASE_PLAYING;
-        if (p->c && !p->ready && strlen(waiting) < 40) {
+        if (pick[i] && !p->ready && strlen(waiting) < 40) {  // only the next round's players hold it up
             strcat(waiting, waiting[0] ? "," : " waiting for ");
             strncat(waiting, p->name, 12);
         }

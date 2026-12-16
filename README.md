@@ -85,7 +85,7 @@ That makes `build/hexfall-windows.zip`.
 ./build/hexfall-server --port 8080 --min-players 2
 ```
 
-It listens on UDP port 8080 and prints the addresses other machines can use to reach it. A round starts once at least `--min-players` players are connected and every one of them is ready. On macOS, allow incoming connections when the firewall asks; elsewhere, allow UDP port 8080 through the firewall.
+It listens on UDP port 8080 and prints the addresses other machines can use to reach it. A round starts once at least `--min-players` players are connected and all who will play it are ready. On macOS, allow incoming connections when the firewall asks; elsewhere, allow UDP port 8080 through the firewall.
 
 ### Join
 
@@ -103,7 +103,7 @@ From another machine on the same network, give one of the addresses the server p
 
 On Windows, double-click `play.bat` and type the address, the port (Enter for 8080) and your name.
 
-In the lobby, press Enter when you are ready. Everybody who is connected has to be ready before the countdown starts. When the room holds more than 32 players, the lobby marks who sits the next round out; they watch it and play the one after.
+In the lobby, press Enter when you are ready. The countdown starts once everybody who will play the next round is ready. When the room holds more than 32 players, the lobby marks who sits the next round out with WAIT; they need not be ready, and they watch that round and play the one after.
 
 ### Controls
 

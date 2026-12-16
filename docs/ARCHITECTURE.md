@@ -65,9 +65,9 @@ The game runs 30 ticks per second (`SIM_TICK_HZ`). If the loop falls far behind,
 ## Room state machine (`server/room.c`)
 
 ```
-LOBBY ──enough players, all ready──> COUNTDOWN ──3 s──> PLAYING ──one left──> RESULT ──5 s──> LOBBY
-  ^                                     │
-  └──────someone left or un-readied─────┘
+LOBBY ──enough players, the round's all ready──> COUNTDOWN ──3 s──> PLAYING ──one left──> RESULT ──5 s──> LOBBY
+  ^                                                 │
+  └────────────someone left or un-readied───────────┘
 ```
 
 Each player is connected, disconnected but within the grace period, or removed. During a round a player is either still on the board or eliminated with a finishing place.
@@ -93,8 +93,8 @@ Per room phase, for the messages of a connected client and for the clock:
 
 | Phase | HELLO | READY | INPUT | PING | BYE / connection lost | Tick |
 |---|---|---|---|---|---|---|
-| LOBBY | Joins, not ready | Ready or not; ROOM to all | Held, not simulated | PONG at once | Leaves the room / slot kept 15 s, not ready | Enough players and all ready → COUNTDOWN |
-| COUNTDOWN | Joins, not ready → LOBBY | Not ready → LOBBY | Held, not simulated | PONG at once | Too few left → LOBBY | 3 s → PLAYING: the first 32 connected players in line are on the board, the rest watch |
+| LOBBY | Joins, not ready | Ready or not; ROOM to all | Held, not simulated | PONG at once | Leaves the room / slot kept 15 s, not ready | Enough players, and all who play the next round ready → COUNTDOWN (who sits it out need not be) |
+| COUNTDOWN | Joins, not ready → LOBBY if they play the round | Not ready → LOBBY if they play the round | Held, not simulated | PONG at once | Too few left → LOBBY | 3 s → PLAYING: the first 32 connected players in line are on the board, the rest watch |
 | PLAYING | Joins and watches until the next round; a reconnect takes its bean back | Recorded, no effect | One per tick moves the bean | PONG at once | Falls out / bean stands still, stays on the board | Simulate; falls → ELIMINATED; one left → RESULT |
 | RESULT | Joins for the next round | Cleared when the lobby returns | Ignored | PONG at once | Leaves the room / slot kept 15 s | 5 s → LOBBY: board whole, nobody ready |
 
