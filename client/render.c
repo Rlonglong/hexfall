@@ -11,18 +11,24 @@
 #include "util.h"
 
 ///////////////////////////////////////////////////////////////////////////////////
-// The look follows the browser prototype: pastel hex floors lit by a
-// sky/ground hemisphere and a warm sun, sky-coloured fog, white pillars
-// around a purple slime, and a dark broadcast-style HUD where amber always
-// means "you". Everything this file keeps is for looks only. Where a bean
-// stands, and the moment the whole scene shows (tiles included), come from
-// the interpolation's view (interp.h), except for our own bean and the
-// tiles it has been on, which come from the prediction (predict.h).
+// Pastel hex floors lit by a sky/ground hemisphere and a warm sun, hung in
+// a night sky over a glowing slime: a neon hex grid ripples across it, dark
+// pylons with climbing light bands ring the arena, sparks drift up and the
+// far distance fades into the horizon's violet. Over it, a dark
+// broadcast-style HUD where amber always means "you".
+//
+//     Everything this file keeps is for looks only. Where a bean stands,
+//     and the moment the whole scene shows (tiles included), come from the
+//     interpolation's view (interp.h), except for our own bean and the tiles
+//     it has been on, which come from the prediction (predict.h).
 ///////////////////////////////////////////////////////////////////////////////////
 
-#define SKY ((Color){168, 214, 232, 255})
+#define SKY_TOP ((Color){6, 5, 18, 255})
+#define HORIZON ((Color){40, 16, 70, 255})  // also the fog: the far slime melts into the sky
 #define SLIME ((Color){176, 106, 224, 255})
-#define PILLAR ((Color){217, 222, 226, 255})
+#define PYLON ((Color){40, 36, 70, 255})
+#define NEON_CYAN ((Color){76, 219, 255, 255})
+#define NEON_PINK ((Color){255, 92, 205, 255})
 #define TOUCHED ((Color){255, 247, 251, 255})
 #define PUPIL ((Color){21, 24, 26, 255})
 #define FG ((Color){238, 243, 244, 255})
@@ -78,7 +84,7 @@ static const char LIT_FS[] =
     "const vec3 SUN = vec3(1.0, 0.953, 0.82) * 0.45;\n"
     "const vec3 SKY_LIGHT = vec3(0.68);\n"
     "const vec3 GROUND_LIGHT = vec3(0.42, 0.31, 0.48) * 0.68;\n"
-    "const vec3 FOG = vec3(0.659, 0.839, 0.910);\n"
+    "const vec3 FOG = vec3(0.157, 0.063, 0.275);\n"
     "void main() {\n"
     "    vec3 n = normalize(normal);\n"
     "    vec3 light = mix(GROUND_LIGHT, SKY_LIGHT, n.y * 0.5 + 0.5) + SUN * max(dot(n, SUN_DIR), 0.0);\n"
@@ -87,9 +93,49 @@ static const char LIT_FS[] =
     "    finalColor = vec4(mix(c, FOG, fog), colDiffuse.a);\n"
     "}\n";
 
-static Shader lit;
-static int loc_emissive, loc_view;
-static Material mat;
+// The slime: no mesh detail, all of it worked out per pixel. A pool that
+// glows under the arena and breathes, a neon hex grid with ripples running
+// out from the middle (fading where its lines would be thinner than a
+// pixel, which would shimmer), the ring the pylons stand on, and the same
+// fog as everything else, so far away it is the horizon's colour.
+static const char SLIME_FS[] =
+    "#version 330\n"
+    "in vec3 worldPos;\n"
+    "in vec3 normal;\n"
+    "uniform vec3 viewPos;\n"
+    "uniform float time;\n"
+    "out vec4 finalColor;\n"
+    "const vec3 DEEP = vec3(0.035, 0.015, 0.08);\n"
+    "const vec3 POOL = vec3(0.60, 0.22, 0.92);\n"
+    "const vec3 PINK = vec3(1.0, 0.36, 0.80);\n"
+    "const vec3 CYAN = vec3(0.30, 0.86, 1.0);\n"
+    "const vec3 FOG = vec3(0.157, 0.063, 0.275);\n"
+    "float hexEdge(vec2 p) {\n"  // 0 on a hex's edge, 0.5 at its centre
+    "    const vec2 R = vec2(1.0, 1.7320508);\n"
+    "    vec2 a = mod(p, R) - R * 0.5;\n"
+    "    vec2 b = mod(p - R * 0.5, R) - R * 0.5;\n"
+    "    vec2 g = abs(dot(a, a) < dot(b, b) ? a : b);\n"
+    "    return 0.5 - max(dot(g, vec2(0.5, 0.8660254)), g.x);\n"
+    "}\n"
+    "void main() {\n"
+    "    vec2 p = worldPos.xz;\n"
+    "    float r = length(p);\n"
+    "    vec3 c = mix(POOL, DEEP, smoothstep(14.0, 70.0, r));\n"
+    "    c += POOL * 0.22 * (0.5 + 0.5 * sin(time * 1.3)) * (1.0 - smoothstep(0.0, 30.0, r));\n"
+    "    float e = hexEdge(p / 7.0);\n"
+    "    float fw = fwidth(e);\n"
+    "    float line = (1.0 - smoothstep(0.0, 0.03 + fw * 1.5, e)) * (1.0 - smoothstep(0.06, 0.2, fw));\n"
+    "    float pulse = pow(max(sin(r * 0.11 - time * 1.8), 0.0), 8.0);\n"
+    "    vec3 neon = mix(PINK, CYAN, 0.5 + 0.5 * sin(r * 0.025 - time * 0.35));\n"
+    "    c += neon * line * (0.16 + 0.85 * pulse) * (1.0 - smoothstep(30.0, 260.0, r));\n"
+    "    c += CYAN * 0.9 * exp(-pow((r - 46.0) / 0.9, 2.0));\n"
+    "    float fog = clamp((distance(worldPos, viewPos) - 110.0) / 260.0, 0.0, 1.0);\n"
+    "    finalColor = vec4(mix(c, FOG, fog), 1.0);\n"
+    "}\n";
+
+static Shader lit, slime_shader;
+static int loc_emissive, loc_view, loc_slime_time, loc_slime_view;
+static Material mat, slime_mat;
 static Mesh hex, ball, pillar, slime, disc, cone;
 static Texture2D dot;
 
@@ -141,6 +187,7 @@ typedef struct {
     float lie;             // 0 upright, 1 flat on its belly (a dive), smoothed
     int was_move, was_shoving;
     float shove;           // 1 the moment it shoves, fading to 0
+    float squash;          // the podium's hops: above 0 squashed flat, below 0 stretched tall
 } bean_look;
 
 typedef struct {
@@ -178,6 +225,14 @@ static int part_head;
 static uint8_t seen_state[SIM_LAYERS][SIM_TILES];
 static const predict *pred;  // this frame's, for the tiles
 static int was_chase;
+// The last round's standings, gathered while it is on and kept until the
+// player closes them: players come and go, in the round and in the lobby
+// after it.
+static world_player board[HF_MAX_ROOM];
+static int board_n;
+static uint64_t board_from_ms;  // when the board came up, for its entrance
+static int board_up;            // this frame
+#define PODIUM_Y 8.0f           // where the top three stand: above the middle of the arena
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float rnd(void) { return (float)hf_random01(); }
@@ -293,11 +348,19 @@ void render_init(void)
     loc_view = GetShaderLocation(lit, "viewPos");
     mat = LoadMaterialDefault();
     mat.shader = lit;
+    slime_shader = LoadShaderFromMemory(LIT_VS, SLIME_FS);
+    slime_shader.locs[SHADER_LOC_MATRIX_MVP] = GetShaderLocation(slime_shader, "mvp");
+    slime_shader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocation(slime_shader, "matModel");
+    slime_shader.locs[SHADER_LOC_MATRIX_NORMAL] = GetShaderLocation(slime_shader, "matNormal");
+    loc_slime_time = GetShaderLocation(slime_shader, "time");
+    loc_slime_view = GetShaderLocation(slime_shader, "viewPos");
+    slime_mat = LoadMaterialDefault();
+    slime_mat.shader = slime_shader;
 
     hex = hex_prism(SIM_HEX_SIZE * 0.94f, 0.8f);
     ball = GenMeshSphere(1, 14, 18);
     pillar = GenMeshCylinder(1.8f, 44, 10);
-    slime = GenMeshPlane(600, 600, 1, 1);
+    slime = GenMeshPlane(2000, 2000, 1, 1);  // reaches the horizon
     disc = GenMeshCylinder(1, 0.02f, 18);
     cone = GenMeshCone(1, 1, 8);
 
@@ -338,6 +401,7 @@ void render_close(void)
     UnloadMesh(slime);
     UnloadMesh(disc);
     UnloadMesh(cone);
+    UnloadShader(slime_shader);
     UnloadShader(lit);
 }
 
@@ -423,8 +487,8 @@ static void update_camera(const world *w, const interp_view *v, const render_opt
 {
     const world_body *me = interp_body(v, w->me);
     int round_on = w->phase == PHASE_PLAYING || w->phase == PHASE_RESULT;
-    int chase = !opt->overview && round_on && me && me->alive;
-    int focus = w->phase == PHASE_LOBBY || w->phase == PHASE_COUNTDOWN ? 0
+    int chase = !board_up && !opt->overview && round_on && me && me->alive;
+    int focus = board_up || w->phase == PHASE_LOBBY || w->phase == PHASE_COUNTDOWN ? 0
                 : chase ? floor_below(me->y)
                         : busiest_layer(v);
     last_focus = focus;
@@ -447,8 +511,12 @@ static void update_camera(const world *w, const interp_view *v, const render_opt
         up = fminf(20 * sinf(opt->pitch), 11);
         back = up / tanf(opt->pitch);
         ahead = 3, look = 0.5f;
+    } else if (board_up) {
+        centre = (Vector3){0, PODIUM_Y, 0};  // in front of the podium, a touch above it
+        back = 19, up = 6, ahead = 0, look = 3;
+        want_yaw = 0.12f * sinf(t * 0.2f);
     } else if (w->phase == PHASE_LOBBY) {
-        back = 40, up = 46, ahead = 0, look = -8;  // inside the ring of pillars
+        back = 40, up = 46, ahead = 0, look = -8;  // inside the ring of pylons
         want_yaw = t * 0.08f;                      // a slow orbit while people get ready
     }
 
@@ -585,7 +653,8 @@ static void draw_bean(const world_body *b, const bean_look *lk, Color color, flo
     // Sprinting: leaning right into it, stretched out, the feet going twice as fast.
     float lean = fminf(0.35f, speed * 0.04f) + 0.3f * k;
     float bob = b->grounded && speed > 1 ? fabsf(sinf(t * (14 + 12 * k) + b->x)) * (0.25f + 0.1f * k) : 0;
-    Matrix stretch = MatrixScale(1 - 0.08f * k, 1 - 0.06f * k, 1 + 0.2f * k);
+    Matrix stretch = MatrixScale((1 - 0.08f * k) * (1 + 0.35f * lk->squash), (1 - 0.06f * k) * (1 - 0.35f * lk->squash),
+                                 (1 + 0.2f * k) * (1 + 0.35f * lk->squash));
     // After a bump: squashed flat, wobbling back into shape, knocked back
     // the way it was pushed, all the more the harder the bump.
     float hard = fminf(lk->power, 1.3f);
@@ -631,16 +700,97 @@ static void draw_crown(const world_body *b, float t)
     }
 }
 
-static void draw_arena(void)
+// ===== the backdrop: sky, slime, pylons, sparks =====
+
+#define PYLONS 12
+#define PYLON_RING 46.0f
+#define PYLON_HEIGHT 44.0f  // the pillar mesh's own height
+#define MOTES 90
+#define STARS 140
+
+static float hash01(int i, int salt)  // a fixed random number per (i, salt): the backdrop keeps no state
 {
-    set_glow(SLIME);  // the slime is lit by nothing but itself
-    draw_mesh(slime, BLACK, MatrixTranslate(0, SIM_SLIME_Y, 0));
-    set_glow(BLANK);
-    for (int k = 0; k < 12; k++) {
-        float a = (float)k / 12 * 2 * PI, x = sinf(a) * 46, z = cosf(a) * 46;
-        draw_mesh(pillar, PILLAR, MatrixTranslate(x, SIM_SLIME_Y, z));
-        draw_mesh(ball, LAYER_COLORS[k % 3], at(x, SIM_SLIME_Y + 45, z, 2.2f, 2.2f, 2.2f));
+    uint32_t x = (uint32_t)i * 2654435761u ^ (uint32_t)salt * 2246822519u;
+    x ^= x >> 15;
+    x *= 2246822519u;
+    x ^= x >> 13;
+    x *= 3266489917u;
+    x ^= x >> 16;
+    return (float)(x & 0xFFFFFF) / 16777216.0f;
+}
+
+// Night above, the horizon's violet below; where the horizon is comes from
+// the camera, so the sky meets the far slime (fogged to that same violet)
+// without a seam.
+static void draw_sky(void)
+{
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    Vector3 ahead = Vector3Subtract(cam.target, cam.position);
+    ahead.y = 0;
+    if (Vector3Length(ahead) < 0.001f)
+        ahead = (Vector3){0, 0, -1};
+    Vector2 h = GetWorldToScreen(Vector3Add(cam.position, Vector3Scale(Vector3Normalize(ahead), 900)), cam);
+    float hy = clampf(h.y, -sh, 2 * sh);
+    ClearBackground(HORIZON);
+    if (hy > 0)
+        DrawRectangleGradientV(0, (int)(hy - sh), (int)sw, (int)sh, SKY_TOP, HORIZON);
+}
+
+// Far away in every direction above the horizon, so they move with the
+// camera's turn but never with its steps.
+static void draw_stars(float t)
+{
+    for (int i = 0; i < STARS; i++) {
+        float az = hash01(i, 6) * 2 * PI, el = 0.06f + powf(hash01(i, 7), 0.7f) * 1.2f, d = 700;
+        Vector3 p = {cam.position.x + sinf(az) * cosf(el) * d, cam.position.y + sinf(el) * d,
+                     cam.position.z + cosf(az) * cosf(el) * d};
+        float twinkle = 0.55f + 0.45f * sinf(t * (1 + 2 * hash01(i, 8)) + (float)i);
+        DrawBillboard(cam, dot, p, 2.5f + 4 * hash01(i, 9), faded(WHITE, twinkle));
     }
+}
+
+static void draw_arena(float t)
+{
+    float eye[3] = {cam.position.x, cam.position.y, cam.position.z};
+    SetShaderValue(slime_shader, loc_slime_view, eye, SHADER_UNIFORM_VEC3);
+    SetShaderValue(slime_shader, loc_slime_time, &t, SHADER_UNIFORM_FLOAT);
+    DrawMesh(slime, slime_mat, MatrixTranslate(0, SIM_SLIME_Y, 0));
+    for (int k = 0; k < PYLONS; k++) {
+        float a = (float)k / PYLONS * 2 * PI, x = sinf(a) * PYLON_RING, z = cosf(a) * PYLON_RING;
+        Color neon = k % 2 ? NEON_PINK : NEON_CYAN;
+        set_glow(BLANK);
+        draw_mesh(pillar, PYLON, at(x, SIM_SLIME_Y, z, 0.6f, 1, 0.6f));
+        set_glow(neon);  // lit by nothing but itself
+        for (int b = 0; b < 3; b++) {  // bands of light climbing the pylon
+            float y = fmodf(t * 4 + (float)b * PYLON_HEIGHT / 3 + (float)k * 2.3f, PYLON_HEIGHT);
+            draw_mesh(disc, BLACK, at(x, SIM_SLIME_Y + y, z, 1.25f, 0.35f / 0.02f, 1.25f));
+        }
+        set_glow(LAYER_COLORS[k % 3]);
+        draw_mesh(ball, BLACK, at(x, SIM_SLIME_Y + PYLON_HEIGHT + 1.5f, z, 1.6f, 1.6f, 1.6f));
+    }
+    set_glow(BLANK);
+}
+
+// The see-through part of the backdrop, added onto what is behind it: a
+// halo round each pylon's light and sparks rising from the slime, outside
+// the arena so they never get in the way.
+static void draw_glows(float t)
+{
+    static const Color tints[3] = {{255, 120, 220, 255}, {90, 220, 255, 255}, {190, 140, 255, 255}};
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (int k = 0; k < PYLONS; k++) {
+        float a = (float)k / PYLONS * 2 * PI;
+        Vector3 p = {sinf(a) * PYLON_RING, SIM_SLIME_Y + PYLON_HEIGHT + 1.5f, cosf(a) * PYLON_RING};
+        DrawBillboard(cam, dot, p, 11, faded(LAYER_COLORS[k % 3], 0.45f + 0.15f * sinf(t * 2 + (float)k)));
+    }
+    for (int i = 0; i < MOTES; i++) {
+        float a = hash01(i, 1) * 2 * PI, r = 32 + hash01(i, 2) * 80, span = 52;
+        float y = fmodf(t * (2 + hash01(i, 3) * 4) + hash01(i, 4) * span, span);  // above the slime
+        float k = clampf(y / 6, 0, 1) * clampf((span - y) / 14, 0, 1);        // fades in, then out
+        Vector3 p = {sinf(a) * r + sinf(t * 0.7f + (float)i) * 1.5f, SIM_SLIME_Y + y, cosf(a) * r};
+        DrawBillboard(cam, dot, p, 0.8f + hash01(i, 5) * 1.2f, faded(tints[i % 3], 0.85f * k));
+    }
+    EndBlendMode();
 }
 
 static void step_particles(float dt)
@@ -665,15 +815,157 @@ static void draw_particles(void)
                           faded(parts[i].color, parts[i].life * 2));
 }
 
+static const Color MEDALS[3] = {{255, 196, 62, 255}, {200, 212, 226, 255}, {214, 136, 72, 255}};
+// The steps' own colours: lit, they come out about as MEDALS.
+static const Color STEPS[3] = {{226, 160, 28, 255}, {150, 162, 182, 255}, {176, 96, 44, 255}};
+
+static float ease_out(float k)
+{
+    k = clampf(k, 0, 1);
+    return 1 - (1 - k) * (1 - k) * (1 - k);
+}
+
+// ===== the podium: the top three in the 3D scene =====
+
+// Above the middle of the arena, clear of the beans still on the floor:
+// three hex steps on a dark slab, the winner's highest and in the middle,
+// second to the left, third to the right. Third rises first and the winner
+// last; each bean drops onto its step once it is up, then hops now and then
+// on a timer of its own. All of it is for looks: no part of it comes from
+// the server but who stands where.
+
+#define HOP_TIME 0.55f
+#define HOP_HEIGHT 1.3f
+static const float STEP_X[3] = {0, -4.4f, 4.4f}, STEP_H[3] = {3.2f, 2.3f, 1.6f};
+#define STEP_SCALE 1.1f  // the steps are hex tiles this much wider
+
+static float pod_rise[3], pod_feet[3], pod_squash[3];  // this frame, by place - 1
+static float pod_land[3], pod_hop[3];                  // board time of the last landing and of the next hop
+static int pod_shown[3], pod_cheered;
+
+static float step_enter(int i) { return 0.15f * (float)(2 - i); }  // third first, the winner last
+
+static void podium_start(void)
+{
+    for (int i = 0; i < 3; i++) {
+        pod_land[i] = step_enter(i) + 0.8f;
+        pod_hop[i] = pod_land[i] + 1.0f + 2.5f * rnd();
+    }
+    pod_cheered = 0;
+}
+
+static void podium_update(float since)
+{
+    for (int i = 0; i < 3; i++) {
+        float enter = step_enter(i), drop = since - enter - 0.45f;
+        pod_rise[i] = ease_out((since - enter) / 0.5f);
+        float top = PODIUM_Y + STEP_H[i] * pod_rise[i], y = top, sq;
+        pod_shown[i] = drop >= 0;
+        if (drop < 0.35f) {  // dropping in
+            float u = clampf(drop / 0.35f, 0, 1);
+            y = top + 7 * (1 - u * u);
+            sq = -0.2f;
+        } else {
+            if (since >= pod_hop[i] + HOP_TIME) {  // that hop is over: down, and the next one some time later
+                pod_land[i] = pod_hop[i] + HOP_TIME;
+                pod_hop[i] = pod_land[i] + 1.5f + 2.5f * rnd();
+            }
+            float h = since - pod_hop[i], l = since - pod_land[i];
+            if (h >= 0) {
+                float u = h / HOP_TIME;
+                y = top + HOP_HEIGHT * 4 * u * (1 - u);
+                sq = -0.2f * sinf(u * PI);
+            } else {
+                sq = l < 0.4f ? 0.45f * (1 - l / 0.4f) * cosf(l * 20) : 0.03f * sinf(since * 3 + (float)i);
+                if (h > -0.12f)
+                    sq = fmaxf(sq, 0.3f * (1 + h / 0.12f));  // crouching for the hop
+            }
+        }
+        pod_feet[i] = y;
+        pod_squash[i] = sq;
+    }
+}
+
+static void draw_podium(const world_player *const top[3], float since, float t)
+{
+    set_glow(BLANK);
+    draw_mesh(hex, PYLON, at(0, PODIUM_Y - 0.4f, 0, 4.0f, 1, 4.0f));
+    set_glow((Color){40, 150, 190, 255});  // a neon rim under the slab
+    draw_mesh(disc, BLACK, at(0, PODIUM_Y - 0.55f, 0, 7.7f, 1, 7.7f));
+    set_glow(BLANK);
+    for (int i = 0; i < 3; i++) {
+        if (pod_rise[i] <= 0)
+            continue;
+        float h = STEP_H[i] * pod_rise[i];
+        // Turned a sixth so that a flat side faces us, for the number.
+        Matrix shape = MatrixMultiply(MatrixScale(STEP_SCALE, h / 0.8f, STEP_SCALE), MatrixRotateY(PI / 6));
+        draw_mesh(hex, STEPS[i], MatrixMultiply(shape, MatrixTranslate(STEP_X[i], PODIUM_Y + h / 2, 0)));
+    }
+    set_glow(BLANK);
+    for (int i = 0; i < 3; i++) {
+        if (!top[i] || !pod_shown[i])
+            continue;
+        world_body b = {.id = top[i]->id, .x = STEP_X[i], .y = pod_feet[i], .z = 0, .grounded = 1, .alive = 1};
+        bean_look lk = {.face = atan2f(cam.position.x - b.x, cam.position.z - b.z) + 0.25f * sinf(t * 0.7f + (float)i),
+                        .squash = pod_squash[i]};
+        draw_bean(&b, &lk, PLAYER_COLORS[top[i]->color % 16], t);
+        if (i == 0)
+            draw_crown(&b, t);
+    }
+    if (top[0] && pod_shown[0] && since >= step_enter(0) + 0.8f && !pod_cheered) {
+        static const Color confetti[4] = {{255, 196, 62, 255}, {255, 92, 205, 255}, {76, 219, 255, 255}, WHITE};
+        burst(STEP_X[0], pod_feet[0] + 2, 0, confetti, 4, 70, 7);
+        pod_cheered = 1;
+    }
+}
+
+// The see-through part: shadows on the steps, and a light from above on
+// the winner.
+static void draw_podium_glows(const world_player *const top[3])
+{
+    for (int i = 0; i < 3; i++) {
+        if (!top[i] || !pod_shown[i])
+            continue;
+        float step = PODIUM_Y + STEP_H[i] * pod_rise[i], s = 0.95f * clampf(1 - (pod_feet[i] - step) / 6, 0.4f, 1);
+        draw_mesh(disc, ColorAlpha(BLACK, 0.3f), at(STEP_X[i], step + 0.03f, 0, s, 1, s));
+    }
+    if (top[0] && pod_shown[0]) {
+        BeginBlendMode(BLEND_ADDITIVE);
+        set_glow(MEDALS[0]);
+        draw_mesh(cone, ColorAlpha(BLACK, 0.13f), at(STEP_X[0], PODIUM_Y + STEP_H[0], 0, 2.6f, 13, 2.6f));
+        set_glow(BLANK);
+        EndBlendMode();
+    }
+}
+
+// The top three of the standings, by place; NULL where nobody placed.
+static void podium_top(const world_player *top[3])
+{
+    top[0] = top[1] = top[2] = NULL;
+    for (int i = 0; i < board_n; i++)
+        if (board[i].place >= 1 && board[i].place <= 3)
+            top[board[i].place - 1] = &board[i];
+}
+
 static void draw_world(const world *w, const interp_view *v, float t)
 {
     float eye[3] = {cam.position.x, cam.position.y, cam.position.z};
     SetShaderValue(lit, loc_view, eye, SHADER_UNIFORM_VEC3);
-    draw_arena();
+    rlDisableDepthMask();  // behind everything
+    BeginBlendMode(BLEND_ADDITIVE);
+    draw_stars(t);
+    EndBlendMode();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    draw_arena(t);
     if (w->have_board)
         draw_floors(w, v, 0);
 
-    if (w->phase == PHASE_PLAYING || w->phase == PHASE_RESULT) {
+    const world_player *top[3];
+    podium_top(top);
+    if (board_up) {
+        draw_podium(top, (float)(hf_now_ms() - board_from_ms) / 1000.0f, t);
+    } else if (w->phase == PHASE_PLAYING || w->phase == PHASE_RESULT) {
         rlDisableDepthMask();
         for (int i = 0; i < v->count; i++)
             if (v->bodies[i].alive)
@@ -691,6 +983,9 @@ static void draw_world(const world *w, const interp_view *v, float t)
     }
 
     rlDisableDepthMask();  // see-through floors and sparks do not hide what is behind them
+    draw_glows(t);
+    if (board_up)
+        draw_podium_glows(top);
     if (w->have_board)
         draw_floors(w, v, 1);
     draw_particles();
@@ -950,22 +1245,6 @@ static void triangle(Vector2 a, Vector2 b, Vector2 c, Color col)
         DrawTriangle(a, b, c, col);
 }
 
-static void draw_crown_icon(float x, float y, float s)
-{
-    // The crown from the prototype's results card, 64 x 48 units.
-    static const float pts[7][2] = {{6, 40}, {10, 12}, {23, 25}, {32, 6}, {41, 25}, {54, 12}, {58, 40}};
-    static const int tris[5][3] = {{0, 1, 2}, {2, 3, 4}, {4, 5, 6}, {0, 2, 4}, {0, 4, 6}};
-    Vector2 p[7];
-    for (int i = 0; i < 7; i++)
-        p[i] = (Vector2){x + pts[i][0] * s, y + pts[i][1] * s};
-    for (int i = 0; i < 7; i++)
-        DrawLineEx(p[i], p[(i + 1) % 7], 4 * s, AMBER_INK);
-    for (int i = 0; i < 5; i++)
-        triangle(p[tris[i][0]], p[tris[i][1]], p[tris[i][2]], AMBER);
-    box(x + 5 * s, y + 39 * s, 54 * s, 7 * s, 2 * s, AMBER_INK);
-    box(x + 6 * s, y + 40 * s, 52 * s, 5 * s, 1.5f * s, AMBER);
-}
-
 static int in_front(Vector3 p)
 {
     Vector3 f = Vector3Subtract(cam.target, cam.position), d = Vector3Subtract(p, cam.position);
@@ -1088,71 +1367,235 @@ static void draw_feed(const world *w, const interp_view *v, uint64_t now_ms)
     }
 }
 
-static void draw_lobby(const world *w, const render_options *opt)
+// s cut to fit max_w at `size`, with "..." where it was cut, never in the
+// middle of a UTF-8 character.
+static const char *fit(const char *s, float size, float max_w, char *out, size_t cap)
 {
-    int rows = w->player_count > 0 ? w->player_count : 1, ready = 0;
-    float bw = 460, bh = 150 + (float)rows * 30;
-    float x = ((float)GetScreenWidth() - bw) / 2, y = fmaxf(24, ((float)GetScreenHeight() - bh) / 2 - 30);
-    card(x, y, bw, bh);
-    label("LOBBY", x + 26, y + 22, 15, AMBER);
-    DrawTextEx(display_face(), "HEX FALL", (Vector2){x + 26, y + 40}, 44, 2, FG);
-    char players[32];
-    snprintf(players, sizeof players, "%d player%s", w->player_count, w->player_count == 1 ? "" : "s");
-    text(players, x + bw - 26 - text_width(players, 15), y + 26, 15, MUTED);
-    DrawLineEx((Vector2){x + 26, y + 96}, (Vector2){x + bw - 26, y + 96}, 1, RULE);
-    for (int i = 0; i < w->player_count; i++) {
-        const world_player *p = &w->players[i];
-        int is_ready = (p->flags & RP_READY) != 0;
-        float row = y + 108 + (float)i * 30;
-        ready += is_ready;
-        DrawCircleV((Vector2){x + 34, row + 10}, 7, PLAYER_COLORS[p->color % 16]);
-        text(p->name, x + 52, row, 18, p->id == w->me ? AMBER : FG);
-        const char *state = is_ready ? "READY" : "...";
-        label(state, x + bw - 26 - label_width(state, 14), row + 2, 14, is_ready ? GOOD : MUTED);
+    if (text_width(s, size) <= max_w)
+        return s;
+    size_t n = strlen(s);
+    if (n + 4 > cap)
+        n = cap - 4;
+    while (n > 0) {
+        n--;
+        while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80)
+            n--;
+        memcpy(out, s, n);
+        strcpy(out + n, "...");
+        if (text_width(out, size) <= max_w)
+            return out;
     }
-    char hint[64];
-    if (opt->ready && ready < w->player_count)
-        snprintf(hint, sizeof hint, "You are ready. Waiting for %d more.", w->player_count - ready);
-    else if (opt->ready)
-        snprintf(hint, sizeof hint, "You are ready. Waiting for more players to join.");
-    else
-        snprintf(hint, sizeof hint, "Press ENTER when you are ready");
-    text(hint, x + 26, y + bh - 36, 17, opt->ready ? FG : AMBER);
+    return "...";
 }
 
-static void draw_result(const world *w, uint64_t now_ms)
+// The whole room on one card, whatever the window: as many columns as it
+// takes (up to four) for the rows to fit, and the rows a little tighter
+// before the window runs out. Each player is ready or not, or away; and
+// WAIT if the next round is full without them (RP_WAITING). The foot says
+// who the room still waits for, by name while they are few: a round starts
+// only once everybody connected is ready.
+static void draw_lobby(const world *w, const render_options *opt)
 {
-    float since = (float)(now_ms - phase_seen_ms) / 1000.0f;
-    if (since < 1.2f)
-        return;  // first a moment to see the winner with the crown
-    const world_player *winner = NULL, *me = world_player_by_id(w, w->me);
-    for (int i = 0; i < w->player_count; i++)
-        if (w->players[i].place == 1)
-            winner = &w->players[i];
-    char title[64], sub[48], next[48];
-    if (!winner)
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    int n = w->player_count, connected = 0, waiting = 0, unready = 0, nslow = 0;
+    const char *slow[3];
+    for (int i = 0; i < n; i++) {
+        const world_player *p = &w->players[i];
+        if (!(p->flags & RP_CONNECTED))
+            continue;
+        connected++;
+        waiting += (p->flags & RP_WAITING) != 0;
+        if (!(p->flags & RP_READY) && p->id != w->me) {
+            unready++;
+            if (nslow < 3)
+                slow[nslow++] = p->name;
+        }
+    }
+    const world_player *me = world_player_by_id(w, w->me);
+    int me_waiting = me && (me->flags & RP_WAITING);
+
+    float pad = 26, gap = 18, head = 112, foot = me_waiting ? 70 : 56, margin = 20;
+    float room_h = sh - 2 * margin - head - foot;
+    int max_cols = (int)((sw - 2 * margin - 2 * pad + gap) / (236 + gap)), count = n > 0 ? n : 1, cols = 1;
+    max_cols = max_cols < 1 ? 1 : max_cols > 4 ? 4 : max_cols;
+    while (cols < max_cols && ((count + cols - 1) / cols > 10 || (float)((count + cols - 1) / cols) * 30 > room_h))
+        cols++;
+    int rows = (count + cols - 1) / cols;
+    float row = clampf(room_h / (float)rows, 17, 30);
+    float bw = fminf(sw - 2 * margin, 2 * pad + (cols == 1 ? 408 : (float)cols * 250 + (float)(cols - 1) * gap));
+    float col_w = (bw - 2 * pad - (float)(cols - 1) * gap) / (float)cols, bh = head + (float)rows * row + foot;
+    float x = (sw - bw) / 2, y = fmaxf(margin, (sh - bh) / 2 - 30);
+    card(x, y, bw, bh);
+    label("LOBBY", x + pad, y + 22, 15, AMBER);
+    DrawTextEx(display_face(), "HEX FALL", (Vector2){x + pad, y + 40}, 44, 2, FG);
+    char players[32], split[48];
+    snprintf(players, sizeof players, "%d player%s", n, n == 1 ? "" : "s");
+    text(players, x + bw - pad - text_width(players, 15), y + 26, 15, MUTED);
+    if (waiting) {
+        snprintf(split, sizeof split, "%d play next  \xc2\xb7  %d wait a round", connected - waiting, waiting);
+        need_text(split);
+        text(split, x + bw - pad - text_width(split, 15), y + 48, 15, NEON_CYAN);
+    }
+    DrawLineEx((Vector2){x + pad, y + 96}, (Vector2){x + bw - pad, y + 96}, 1, RULE);
+
+    float name_size = clampf(row * 0.6f, 12, 18), tag_size = clampf(row * 0.45f, 10, 14);
+    for (int i = 0; i < n; i++) {
+        const world_player *p = &w->players[i];
+        int mine = p->id == w->me, here = (p->flags & RP_CONNECTED) != 0, is_ready = (p->flags & RP_READY) != 0;
+        float rx = x + pad + (float)(i / rows) * (col_w + gap), ry = y + 106 + (float)(i % rows) * row;
+        float mid = ry + row / 2;
+        if (mine)
+            box(rx - 8, ry + 1, col_w + 16, row - 2, 5, faded(AMBER, 0.12f));
+        DrawCircleV((Vector2){rx + 7, mid}, clampf(row * 0.23f, 4, 7), PLAYER_COLORS[p->color % 16]);
+        const char *state = !here ? "AWAY" : is_ready ? "READY" : "...";
+        float right = rx + col_w - label_width(state, tag_size);
+        label(state, right, mid - tag_size / 2 - 1, tag_size, here && is_ready ? GOOD : MUTED);
+        if (p->flags & RP_WAITING) {
+            float tw = label_width("WAIT", tag_size) + 12;
+            right -= tw + 8;
+            box(right, mid - tag_size / 2 - 4, tw, tag_size + 7, 4, faded(NEON_CYAN, 0.16f));
+            label("WAIT", right + 6, mid - tag_size / 2 - 1, tag_size, NEON_CYAN);
+        }
+        char cut[HF_NAME_MAX + 4];
+        const char *name = fit(p->name, name_size, right - (rx + 20) - 8, cut, sizeof cut);
+        text(name, rx + 20, mid - name_size / 2 - 1, name_size, mine ? AMBER : here ? FG : MUTED);
+    }
+
+    char hint[128], cut[128];
+    if (!opt->ready)
+        snprintf(hint, sizeof hint, "Press ENTER when you are ready");
+    else if (unready > 0 && unready == nslow)
+        snprintf(hint, sizeof hint, "Waiting for %s%s%s%s%s", slow[0], nslow > 1 ? (nslow > 2 ? ", " : " and ") : "",
+                 nslow > 1 ? slow[1] : "", nslow > 2 ? " and " : "", nslow > 2 ? slow[2] : "");
+    else if (unready > 0)
+        snprintf(hint, sizeof hint, "Waiting for %s, %s and %d more to get ready", slow[0], slow[1], unready - 2);
+    else
+        snprintf(hint, sizeof hint, "You are ready. Waiting for more players to join.");
+    const char *shown = fit(hint, 17, bw - 2 * pad, cut, sizeof cut);
+    const char *full = "The next round is full: you sit it out and play the one after";
+    float hy = y + bh - foot + 18;
+    text(shown, (sw - text_width(shown, 17)) / 2, hy, 17, opt->ready ? FG : AMBER);
+    if (me_waiting)
+        text(full, (sw - text_width(full, 14)) / 2, hy + 24, 14, NEON_CYAN);
+}
+
+// ===== the last round's standings =====
+
+static void keep_standings(const world *w)
+{
+    for (int i = 0; i < w->player_count; i++) {
+        const world_player *p = &w->players[i];
+        if (!p->place)
+            continue;  // did not play
+        int k = 0;
+        while (k < board_n && board[k].id != p->id)
+            k++;
+        if (k == board_n && board_n < HF_MAX_ROOM)
+            board_n++;
+        if (k < board_n)
+            board[k] = *p;
+    }
+}
+
+// What goes over the podium on screen: the title, each bean's name and
+// its step's number, everybody else in place order (our own row in amber),
+// and how to go on.
+static void draw_standings(const world *w, uint64_t now_ms, float t)
+{
+    float since = (float)(now_ms - board_from_ms) / 1000.0f;
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    int order[HF_MAX_ROOM], played = board_n;
+    for (int i = 0; i < board_n; i++) {  // by place; few enough for an insertion sort
+        int k = i;
+        for (; k > 0 && board[order[k - 1]].place > board[i].place; k--)
+            order[k] = order[k - 1];
+        order[k] = i;
+        if (board[i].place > played)
+            played = board[i].place;
+    }
+    const world_player *top[3], *me = NULL;
+    podium_top(top);
+    for (int i = 0; i < board_n; i++)
+        if (board[i].id == w->me)
+            me = &board[i];
+
+    float a = clampf(since / 0.3f, 0, 1);
+    DrawRectangleGradientV(0, 0, (int)sw, 150, faded(SKY_TOP, 0.85f * a), BLANK);
+    char title[64], sub[48];
+    if (!top[0])
         snprintf(title, sizeof title, "Nobody made it");
-    else if (winner->id == w->me)
+    else if (top[0]->id == w->me)
         snprintf(title, sizeof title, "You take the crown!");
     else
-        snprintf(title, sizeof title, "%s takes the crown", winner->name);
-    if (me && me->place)
-        snprintf(sub, sizeof sub, "You placed #%d of %d", me->place, w->body_count);
+        snprintf(title, sizeof title, "%s takes the crown", top[0]->name);
+    if (me)
+        snprintf(sub, sizeof sub, "You placed #%d of %d", me->place, played);
     else
         snprintf(sub, sizeof sub, "You watched this round");
-    int left = (int)ceilf((float)(int32_t)(w->phase_end_tick - w->tick) / SIM_TICK_HZ);
-    snprintf(next, sizeof next, "Back to the lobby in %d s", left < 0 ? 0 : left);
     need_text(title);
+    label("ROUND OVER", (sw - label_width("ROUND OVER", 15)) / 2, 22, 15, faded(AMBER, a));
+    float tw = text_width(title, 32);
+    text(title, (sw - tw) / 2, 44, 32, faded(FG, a));
+    text(title, (sw - tw) / 2 + 0.8f, 44, 32, faded(FG, a));  // a touch bolder
+    text(sub, (sw - text_width(sub, 16)) / 2, 86, 16, faded(me && me->place <= 3 ? AMBER : MUTED, a));
 
-    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
-    DrawRectangle(0, 0, (int)sw, (int)sh, (Color){8, 11, 13, 120});
-    float bw = fmaxf(360, text_width(title, 26) + 60), bh = 200, x = (sw - bw) / 2, y = (sh - bh) / 2;
-    card(x, y, bw, bh);
-    draw_crown_icon(sw / 2 - 32, y + 22, 1);
-    text(title, (sw - text_width(title, 26)) / 2, y + 86, 26, FG);
-    text(title, (sw - text_width(title, 26)) / 2 + 0.7f, y + 86, 26, FG);  // a touch bolder
-    text(sub, (sw - text_width(sub, 16)) / 2, y + 126, 16, MUTED);
-    text(next, (sw - text_width(next, 14)) / 2, y + 158, 14, MUTED);
+    for (int i = 0; i < 3; i++) {
+        float h = STEP_H[i] * pod_rise[i];
+        Vector3 face = {STEP_X[i], PODIUM_Y + h * 0.55f, 1.88f * STEP_SCALE * 0.866f};
+        char digit[4];
+        snprintf(digit, sizeof digit, "%d", i + 1);
+        if (h > 1 && in_front(face)) {
+            Vector2 s = GetWorldToScreen(face, cam);
+            float ds = i == 0 ? 74 : 60;
+            Vector2 m = MeasureTextEx(display_face(), digit, ds, 1);
+            DrawTextEx(display_face(), digit, (Vector2){s.x - m.x / 2, s.y - m.y / 2}, ds, 1, faded(AMBER_INK, 0.6f));
+        }
+        if (!top[i] || !pod_shown[i])
+            continue;
+        Vector3 head = {STEP_X[i], pod_feet[i] + (i == 0 ? 4.3f : 3.3f), 0};
+        if (!in_front(head))
+            continue;
+        Vector2 s = GetWorldToScreen(head, cam);
+        int mine = top[i]->id == w->me;
+        float size = i == 0 ? 22 : 18;
+        char cut[HF_NAME_MAX + 4];
+        const char *name = fit(top[i]->name, size, 230, cut, sizeof cut);
+        float nw = text_width(name, size), bw = nw + 22, bh = size + 10;
+        box(s.x - bw / 2, s.y - bh, bw, bh, 6, mine ? AMBER : faded(BOOTH, 0.85f));
+        DrawRectangle((int)(s.x - bw / 2 + 6), (int)(s.y - 3), (int)(bw - 12), 2, MEDALS[i]);
+        text(name, s.x - nw / 2, s.y - bh + 5, size, mine ? AMBER_INK : FG);
+    }
+
+    // Everybody else, in two columns either side of the podium.
+    int rest = board_n > 3 ? board_n - 3 : 0, rows = (rest + 1) / 2;
+    if (rest) {
+        float row = clampf(330 / (float)rows, 15, 24), size = clampf(row * 0.7f, 11, 16), col_w = 230;
+        float ly = 150, la = clampf((since - 0.9f) / 0.3f, 0, 1);
+        for (int side = 0; side < 2 && side * rows < rest; side++) {
+            float lx = side ? sw - 24 - col_w : 24;
+            int n = side ? rest - rows : rows;
+            box(lx, ly, col_w, (float)n * row + 16, 8, faded(BOOTH, 0.9f * la));
+            for (int k = 0; k < n; k++) {
+                const world_player *p = &board[order[3 + side * rows + k]];
+                int mine = p->id == w->me;
+                float rx = lx + 14, ry = ly + 8 + (float)k * row;
+                if (mine)
+                    box(lx + 4, ry, col_w - 8, row, 5, faded(AMBER, 0.9f * la));
+                char place[8], cut[HF_NAME_MAX + 4];
+                snprintf(place, sizeof place, "#%d", p->place);
+                label(place, rx, ry + (row - size) / 2 + 1, size - 1, faded(mine ? AMBER_INK : MUTED, la));
+                DrawCircleV((Vector2){rx + 46, ry + row / 2}, size * 0.32f, faded(PLAYER_COLORS[p->color % 16], la));
+                const char *name = fit(p->name, size, col_w - 76, cut, sizeof cut);
+                text(name, rx + 58, ry + (row - size) / 2 - 1, size, faded(mine ? AMBER_INK : FG, la));
+            }
+        }
+    }
+    float hint_y = sh - 84;
+    const char *go = "CLICK or ENTER to continue";
+    float pulse = 0.6f + 0.4f * sinf(t * 3.5f), ga = clampf((since - 1.0f) / 0.3f, 0, 1);
+    float gw = label_width(go, 16);
+    box((sw - gw) / 2 - 16, hint_y - 7, gw + 32, 30, 15, faded(BOOTH, 0.8f * ga));
+    label(go, (sw - gw) / 2, hint_y, 16, faded(AMBER, pulse * ga));
 }
 
 static void pill(const char *s, float y, Color bg, Color fg)
@@ -1190,9 +1633,15 @@ static void draw_hud(const world *w, const interp_view *v, const net_status *st,
     // what the screen shows.
     const world_body *in_round = world_body_by_id(w, w->me), *me = interp_body(v, w->me);
 
+    float t = (float)(now_ms - start_ms) / 1000.0f;
+    const world_player *listed = world_player_by_id(w, w->me);
+    int sitting_out = listed && (listed->flags & RP_WAITING);
     switch (w->phase) {
     case PHASE_LOBBY:
-        draw_lobby(w, opt);
+        if (board_up)
+            draw_standings(w, now_ms, t);
+        else
+            draw_lobby(w, opt);
         break;
     case PHASE_COUNTDOWN: {
         int left = (int)ceilf((float)(int32_t)(w->phase_end_tick - w->tick) / SIM_TICK_HZ);
@@ -1205,6 +1654,8 @@ static void draw_hud(const world *w, const interp_view *v, const net_status *st,
         char digit[12];
         snprintf(digit, sizeof digit, "%d", left);
         big(digit, sw / 2, sh * 0.32f, 150 * swell, AMBER, AMBER_INK);
+        if (sitting_out)
+            pill("The round is full - you watch this one", sh - 110, BOOTH, NEON_CYAN);
         break;
     }
     case PHASE_PLAYING: {
@@ -1221,14 +1672,16 @@ static void draw_hud(const world *w, const interp_view *v, const net_status *st,
             pill(s, fmaxf(64, sh * 0.32f - 130), AMBER, AMBER_INK);  // above GO!, clear of our tag
         }
         if (!in_round)
-            pill("Watching - you join the next round", sh - 110, BOOTH, FG);
+            pill("Watching this round - you play when your turn comes", sh - 110, BOOTH, NEON_CYAN);
         else if (me && !me->alive)
             pill("You are out - watching the rest", sh - 110, SIGNAL, WHITE);
         break;
     }
     case PHASE_RESULT:
-        draw_alive(v);
-        draw_result(w, now_ms);
+        if (board_up)
+            draw_standings(w, now_ms, t);
+        else
+            draw_alive(v);
         break;
     }
     draw_feed(w, v, now_ms);
@@ -1249,9 +1702,10 @@ static void draw_hud(const world *w, const interp_view *v, const net_status *st,
         pill(what, 20, SIGNAL, WHITE);
     }
 
-    const char *keys = w->phase == PHASE_LOBBY ? "ENTER ready   TAB network"
-                       : opt->mouse_look ? "WASD move   SPACE jump   LEFT CLICK shove   RIGHT CLICK dive   ESC free the mouse   C camera   TAB network"
-                                         : "WASD move   SPACE jump   F shove   SHIFT dive   click to turn with the mouse   C camera   TAB network";
+    const char *keys = board_up ? "CLICK or ENTER continue   TAB network"
+                       : w->phase == PHASE_LOBBY ? "ENTER ready   TAB network"
+                       : opt->mouse_look ? "WASD move   W W sprint   SPACE jump   LEFT CLICK shove   RIGHT CLICK dive   ESC free the mouse   C camera   TAB network"
+                                         : "WASD move   W W sprint   SPACE jump   F shove   SHIFT dive   click to turn with the mouse   C camera   TAB network";
     float kw = text_width(keys, 13);
     box(sw - kw - 34, sh - 40, kw + 18, 26, 4, BOOTH);
     text(keys, sw - kw - 25, sh - 34, 13, FG);
@@ -1350,7 +1804,20 @@ void render_frame(const world *w, const interp *ip, const predict *pr, const net
         phase_before = last_phase;
         last_phase = w->phase;
         phase_seen_ms = now_ms;
+        if (w->phase == PHASE_PLAYING || (w->phase == PHASE_RESULT && phase_before != PHASE_PLAYING))
+            board_n = 0;  // a new round's standings
     }
+    if (w->phase == PHASE_PLAYING || w->phase == PHASE_RESULT)
+        keep_standings(w);  // from the first knock-out on: who leaves once out is gone by the end
+    int was_up = board_up;
+    board_up = opt->result_open && (w->phase == PHASE_LOBBY || (w->phase == PHASE_RESULT &&
+                                                                now_ms - phase_seen_ms >= RESULT_BOARD_DELAY_MS));
+    if (board_up && !was_up) {
+        board_from_ms = now_ms;
+        podium_start();
+    }
+    if (board_up)
+        podium_update((float)(now_ms - board_from_ms) / 1000.0f);
 
     for (int i = 0; i < w->player_count; i++)
         need_text(w->players[i].name);
@@ -1373,18 +1840,21 @@ void render_frame(const world *w, const interp *ip, const predict *pr, const net
     update_camera(w, v, opt, dt, t);
 
     BeginDrawing();
-    ClearBackground(SKY);
+    draw_sky();
     BeginMode3D(cam);
     draw_world(w, v, t);
     EndMode3D();
 
-    if (w->phase == PHASE_PLAYING || w->phase == PHASE_RESULT)
+    if ((w->phase == PHASE_PLAYING || w->phase == PHASE_RESULT) && !board_up)
         draw_tags(w, v);
     draw_pops(dt);
+    int card_up = board_up || w->phase == PHASE_LOBBY;  // a card goes over the network panel
+    if (opt->show_network && card_up)
+        draw_network_panel(w, ip, pr, st);
     draw_hud(w, v, st, opt, now_ms);
     if (st->state == NET_CONNECTED && w->welcomed)
         draw_waiting(ip, t);
-    if (opt->show_network)
+    if (opt->show_network && !card_up)
         draw_network_panel(w, ip, pr, st);
     EndDrawing();
 }
