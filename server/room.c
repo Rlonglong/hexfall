@@ -20,6 +20,11 @@
 //     armed_tick): everybody can find their feet before tiles start to fall.
 //     The ROOM message's phase_end_tick says when, while PLAYING. Back in the
 //     lobby the board is whole again, so the countdown shows the next round's.
+//
+//     The room holds HF_MAX_ROOM players, a round HF_MAX_PLAYERS. Everybody
+//     stands in one line: a round takes the connected players at the front of
+//     it, and they go to the back once it starts, so whoever sat a round out
+//     plays the next one. Who joins goes to the back too.
 ///////////////////////////////////////////////////////////////////////////////////
 
 #define TICK_HZ SIM_TICK_HZ
@@ -37,13 +42,15 @@ typedef struct {
     conn *c;          // NULL while disconnected; the slot waits RECONNECT_GRACE_MS
     uint64_t lost_ms;
     int ready, playing, place;
+    uint32_t line;    // place in the line for a round: the lowest play first
     sim_body body;
     inputq in;        // one input per tick; in.applied is echoed in snapshots
 } player;
 
 static struct {
-    player p[HF_MAX_PLAYERS];
+    player p[HF_MAX_ROOM];
     uint16_t last_id;
+    uint32_t line_end;  // the back of the line
     int phase;
     uint32_t tick, phase_end_tick;
     int min_players, round_players, alive;
@@ -92,7 +99,7 @@ static void broadcast(const wbuf *w)
 {
     if (w->overflow)
         return;
-    for (int i = 0; i < HF_MAX_PLAYERS; i++)
+    for (int i = 0; i < HF_MAX_ROOM; i++)
         if (R.p[i].used && R.p[i].c)
             conn_send(R.p[i].c, w->buf, w->len);
 }
@@ -152,7 +159,7 @@ static void send_tiles(conn *only)
 
 static player *find_token(uint64_t token)
 {
-    for (int i = 0; i < HF_MAX_PLAYERS; i++)
+    for (int i = 0; i < HF_MAX_ROOM; i++)
         if (R.p[i].used && R.p[i].token == token)
             return &R.p[i];
     return NULL;
@@ -160,7 +167,7 @@ static player *find_token(uint64_t token)
 
 static player *free_slot(void)
 {
-    for (int i = 0; i < HF_MAX_PLAYERS; i++)
+    for (int i = 0; i < HF_MAX_ROOM; i++)
         if (!R.p[i].used)
             return &R.p[i];
     return NULL;
@@ -168,7 +175,7 @@ static player *free_slot(void)
 
 static int name_taken(const player *p)
 {
-    for (int i = 0; i < HF_MAX_PLAYERS; i++)
+    for (int i = 0; i < HF_MAX_ROOM; i++)
         if (R.p[i].used && &R.p[i] != p && !strcmp(R.p[i].name, p->name))
             return 1;
     return 0;
@@ -229,6 +236,7 @@ static void on_hello(conn *c, rbuf *payload, uint64_t now_ms)
         if (++R.last_id == 0)
             R.last_id = 1;
         p->id = R.last_id;
+        p->line = ++R.line_end;
         p->token = c->token;
         p->color = (uint8_t)(p->id % COLORS);
         p->kind = m.kind;
@@ -339,7 +347,7 @@ void room_on_conn_lost(conn *c, uint64_t now_ms)
 
 static void expire_lost_players(uint64_t now_ms)
 {
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+    for (int i = 0; i < HF_MAX_ROOM; i++) {
         player *p = &R.p[i];
         if (!p->used || p->c || now_ms - p->lost_ms < RECONNECT_GRACE_MS)
             continue;
@@ -351,23 +359,46 @@ static void expire_lost_players(uint64_t now_ms)
     }
 }
 
+// Who plays the next round: the connected players at the front of the line,
+// HF_MAX_PLAYERS at most. pick[i] is slot i's place among them, from 1, or 0
+// if it sits the round out (someone who is away always does). Returns how
+// many play.
+static int pick_round(int pick[HF_MAX_ROOM])
+{
+    memset(pick, 0, sizeof(int) * HF_MAX_ROOM);
+    int n = 0;
+    while (n < HF_MAX_PLAYERS) {
+        int front = -1;
+        for (int i = 0; i < HF_MAX_ROOM; i++)
+            if (R.p[i].used && R.p[i].c && !pick[i] && (front < 0 || R.p[i].line < R.p[front].line))
+                front = i;
+        if (front < 0)
+            break;
+        pick[front] = ++n;
+    }
+    return n;
+}
+
 static void start_round(void)
 {
-    int n = 0, k = 0;
-    for (int i = 0; i < HF_MAX_PLAYERS; i++)
-        if (R.p[i].used && R.p[i].c)
-            n++;
+    int pick[HF_MAX_ROOM], n = pick_round(pick), waiting = 0;
     sim_arena_reset(&R.arena);
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+    for (int k = 1; k <= n; k++)  // to the back of the line, in the order they stood in it
+        for (int i = 0; i < HF_MAX_ROOM; i++)
+            if (pick[i] == k)
+                R.p[i].line = ++R.line_end;
+    for (int i = 0; i < HF_MAX_ROOM; i++) {
         player *p = &R.p[i];
         if (!p->used)
             continue;
         p->place = 0;
-        p->playing = p->c != NULL;  // someone who is away sits this round out
-        if (!p->playing)
+        p->playing = pick[i] != 0;
+        if (!p->playing) {
+            waiting += p->c != NULL;
             continue;
+        }
         float x, z;
-        sim_spawn_point(k++, n, &x, &z);
+        sim_spawn_point(pick[i] - 1, n, &x, &z);
         sim_body_spawn(&p->body, x, z);
         inputq_clear(&p->in);
     }
@@ -376,7 +407,10 @@ static void start_round(void)
     R.arena.armed_tick = R.tick + 1 + START_GRACE_TICKS;  // the round's first tick is the next one
     R.tiles_dirty = 1;
     set_phase(PHASE_PLAYING, R.arena.armed_tick);
-    hf_log("round started with %d players", n);
+    if (waiting)
+        hf_log("round started with %d players; %d wait for the next one", n, waiting);
+    else
+        hf_log("round started with %d players", n);
 }
 
 static void on_touch(void *ctx, int layer, int q, int r)
@@ -391,7 +425,7 @@ static void on_touch(void *ctx, int layer, int q, int r)
 static void finish_round(void)
 {
     player *winner = NULL;
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+    for (int i = 0; i < HF_MAX_ROOM; i++) {
         player *p = &R.p[i];
         if (p->used && p->playing && p->place == 0 && p->body.alive)
             winner = p;
@@ -407,9 +441,9 @@ static void finish_round(void)
 
 static void play_tick(void)
 {
-    sim_body *bodies[HF_MAX_PLAYERS];
+    sim_body *bodies[HF_MAX_ROOM];
     int n = 0;
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+    for (int i = 0; i < HF_MAX_ROOM; i++) {
         player *p = &R.p[i];
         if (!p->used || !p->playing || !p->body.alive)
             continue;
@@ -422,7 +456,7 @@ static void play_tick(void)
     sim_separate(bodies, n);
     sim_arena_tick(&R.arena, R.tick);
 
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+    for (int i = 0; i < HF_MAX_ROOM; i++) {
         player *p = &R.p[i];
         if (!p->used || !p->playing || p->place != 0 || p->body.alive)
             continue;
@@ -462,26 +496,40 @@ static void send_updates(void)
     uint8_t buf[HF_MAX_MSG];
     wbuf w;
     if (R.room_dirty) {
-        msg_room m;
-        memset(&m, 0, sizeof m);
-        m.phase = (uint8_t)R.phase;
-        m.tick = R.tick;
-        m.phase_end_tick = R.phase_end_tick;
-        for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+        // WAITING: in the lobby, would sit the next round out if it started
+        // now; in a round, sits this one out and watches.
+        int pick[HF_MAX_ROOM], lobby = R.phase == PHASE_LOBBY || R.phase == PHASE_COUNTDOWN;
+        if (lobby)
+            pick_round(pick);
+        room_player all[HF_MAX_ROOM];
+        int total = 0;
+        for (int i = 0; i < HF_MAX_ROOM; i++) {
             player *p = &R.p[i];
             if (!p->used)
                 continue;
-            room_player *rp = &m.p[m.count++];
+            int waiting = p->c && (lobby ? !pick[i] : !p->playing);
+            room_player *rp = &all[total++];
             rp->id = p->id;
             rp->color = p->color;
             rp->place = (uint8_t)p->place;
             rp->flags = (uint8_t)((p->ready ? RP_READY : 0) | (p->playing && p->body.alive ? RP_ALIVE : 0) |
-                                  (p->c ? RP_CONNECTED : 0));
+                                  (p->c ? RP_CONNECTED : 0) | (waiting ? RP_WAITING : 0));
             snprintf(rp->name, sizeof rp->name, "%s", p->name);
         }
-        wb_init(&w, buf, sizeof buf);
-        hf_put_room(&w, &m);
-        broadcast(&w);
+        for (int first = 0; first == 0 || first < total; first += HF_ROOM_PART) {
+            msg_room m;
+            memset(&m, 0, sizeof m);
+            m.phase = (uint8_t)R.phase;
+            m.tick = R.tick;
+            m.phase_end_tick = R.phase_end_tick;
+            m.total = (uint8_t)total;
+            m.first = (uint8_t)first;
+            m.count = (uint8_t)(total - first < HF_ROOM_PART ? total - first : HF_ROOM_PART);
+            memcpy(m.p, all + first, sizeof all[0] * m.count);
+            wb_init(&w, buf, sizeof buf);
+            hf_put_room(&w, &m);
+            broadcast(&w);
+        }
         R.room_dirty = 0;
     }
 
@@ -501,9 +549,9 @@ static void send_updates(void)
     memset(&s, 0, sizeof s);
     s.tick = R.tick;
     if (R.phase == PHASE_PLAYING || R.phase == PHASE_RESULT) {
-        for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+        for (int i = 0; i < HF_MAX_ROOM; i++) {
             player *p = &R.p[i];
-            if (!p->used || !p->playing)
+            if (!p->used || !p->playing || s.count == HF_MAX_PLAYERS)
                 continue;
             snap_player *sp = &s.p[s.count++];
             sp->id = p->id;
@@ -528,7 +576,7 @@ static void send_updates(void)
         return;
     // Encoded once; only ack_input differs per client. It sits right after the
     // type (1 byte), the length (2) and the tick (4).
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+    for (int i = 0; i < HF_MAX_ROOM; i++) {
         player *p = &R.p[i];
         if (!p->used || !p->c)
             continue;
@@ -543,7 +591,7 @@ void room_tick(uint64_t now_ms)
     R.tick++;
     expire_lost_players(now_ms);
     int connected = 0, ready = 0;
-    for (int i = 0; i < HF_MAX_PLAYERS; i++)
+    for (int i = 0; i < HF_MAX_ROOM; i++)
         if (R.p[i].used && R.p[i].c) {
             connected++;
             ready += R.p[i].ready;
@@ -564,7 +612,7 @@ void room_tick(uint64_t now_ms)
         break;
     case PHASE_RESULT:
         if (R.tick >= R.phase_end_tick) {
-            for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+            for (int i = 0; i < HF_MAX_ROOM; i++) {
                 R.p[i].ready = 0;
                 R.p[i].playing = 0;
             }
@@ -579,9 +627,9 @@ void room_tick(uint64_t now_ms)
 
 void room_stats(char *out, size_t cap)
 {
-    int players = 0, connected = 0, ready = 0, alive = 0;
+    int players = 0, connected = 0, ready = 0, alive = 0, watching = 0;
     char waiting[64] = "";
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
+    for (int i = 0; i < HF_MAX_ROOM; i++) {
         const player *p = &R.p[i];
         if (!p->used)
             continue;
@@ -589,11 +637,12 @@ void room_stats(char *out, size_t cap)
         connected += p->c != NULL;
         ready += p->c && p->ready;
         alive += p->playing && p->body.alive;
+        watching += p->c && !p->playing && R.phase == PHASE_PLAYING;
         if (p->c && !p->ready && strlen(waiting) < 40) {
             strcat(waiting, waiting[0] ? "," : " waiting for ");
             strncat(waiting, p->name, 12);
         }
     }
-    snprintf(out, cap, "%s tick=%u players=%d connected=%d ready=%d alive=%d%s", phase_name(R.phase), R.tick,
-             players, connected, ready, alive, R.phase == PHASE_LOBBY ? waiting : "");
+    snprintf(out, cap, "%s tick=%u players=%d connected=%d ready=%d alive=%d watching=%d%s", phase_name(R.phase),
+             R.tick, players, connected, ready, alive, watching, R.phase == PHASE_LOBBY ? waiting : "");
 }

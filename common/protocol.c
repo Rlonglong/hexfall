@@ -206,10 +206,12 @@ int hf_get_pong(rbuf *p, msg_pong *m)
 void hf_put_room(wbuf *w, const msg_room *m)
 {
     size_t at = msg_begin(w, MSG_ROOM);
-    uint8_t n = cap_u8(m->count, HF_MAX_PLAYERS);
+    uint8_t n = cap_u8(m->count, HF_ROOM_PART);
     wb_u8(w, m->phase);
     wb_u32(w, m->tick);
     wb_u32(w, m->phase_end_tick);
+    wb_u8(w, m->total);
+    wb_u8(w, m->first);
     wb_u8(w, n);
     for (int i = 0; i < n; i++) {
         wb_u16(w, m->p[i].id);
@@ -227,7 +229,11 @@ int hf_get_room(rbuf *p, msg_room *m)
     m->phase = rb_u8(p);
     m->tick = rb_u32(p);
     m->phase_end_tick = rb_u32(p);
-    m->count = cap_u8(rb_u8(p), HF_MAX_PLAYERS);
+    m->total = cap_u8(rb_u8(p), HF_MAX_ROOM);
+    m->first = rb_u8(p);
+    m->count = cap_u8(rb_u8(p), HF_ROOM_PART);
+    if (m->first > m->total || m->count > m->total - m->first)
+        return 0;  // a part that reaches past the room
     for (int i = 0; i < m->count; i++) {
         m->p[i].id = rb_u16(p);
         m->p[i].color = rb_u8(p);

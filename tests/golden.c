@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     msg_pong pong = {.client_ms = 1, .server_ms = 4294967295u};
     hf_put_pong(&w, &pong);
 
-    msg_room room = {.phase = PHASE_PLAYING, .tick = 1000, .phase_end_tick = 0, .count = 2};
+    msg_room room = {.phase = PHASE_PLAYING, .tick = 1000, .phase_end_tick = 0, .total = 2, .first = 0, .count = 2};
     room.p[0] = (room_player){.id = 7, .color = 3, .flags = RP_READY | RP_ALIVE | RP_CONNECTED, .place = 0};
     strcpy(room.p[0].name, "小明");
     room.p[1] = (room_player){.id = 9, .color = 1, .flags = RP_CONNECTED, .place = 2};

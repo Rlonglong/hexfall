@@ -16,10 +16,12 @@
 //     docs/PROTOCOL.md lists every field; web/protocol.js is the browser twin.
 ///////////////////////////////////////////////////////////////////////////////////
 
-#define HF_PROTOCOL_VERSION 3  // 3: an address cookie before a connection is opened
+#define HF_PROTOCOL_VERSION 4  // 4: a room of up to 64 sent in parts, and a sprint button
 #define HF_MAX_PACKET 1200     // UDP payload bytes; stays under common path MTUs
 #define HF_MAX_MSG 1100        // largest single message, its 3-byte header included
-#define HF_MAX_PLAYERS 32
+#define HF_MAX_PLAYERS 32      // in one round
+#define HF_MAX_ROOM 64         // in the room; the rest of them wait for the next round
+#define HF_ROOM_PART 32        // players per ROOM message
 #define HF_NAME_MAX 24         // UTF-8 bytes, without the terminating NUL
 #define HF_INPUT_REDUNDANCY 4  // every INPUT repeats the newest 4 samples
 #define HF_MAX_TILE_EVENTS 48
@@ -66,8 +68,8 @@ enum hf_phase { PHASE_LOBBY = 0, PHASE_COUNTDOWN = 1, PHASE_PLAYING = 2, PHASE_R
 enum hf_error_code { ERR_VERSION = 1, ERR_FULL = 2, ERR_KICKED = 3 };
 enum hf_bye_reason { BYE_LEAVING = 0, BYE_SHUTDOWN = 1 };  // a client leaves; the server shuts down
 
-enum { BTN_JUMP = 1, BTN_DIVE = 2, BTN_SHOVE = 4 };    // input_sample.buttons
-enum { RP_READY = 1, RP_ALIVE = 2, RP_CONNECTED = 4 };  // room_player.flags
+enum { BTN_JUMP = 1, BTN_DIVE = 2, BTN_SHOVE = 4, BTN_SPRINT = 8 };  // input_sample.buttons; SPRINT is held
+enum { RP_READY = 1, RP_ALIVE = 2, RP_CONNECTED = 4, RP_WAITING = 8 };  // room_player.flags
 enum { SP_GROUNDED = 1, SP_ALIVE = 2, SP_DIVING = 4, SP_DOWN = 8, SP_SHOVING = 16 }; // snap_player.flags
 
 // 1: must arrive, in order (reliable channel). 0: newest wins, a loss is fine.
@@ -123,11 +125,15 @@ typedef struct {
     char name[HF_NAME_MAX + 1];
 } room_player;
 
+// The room takes more players than fit in one message, so it goes out in
+// parts: p[] holds players first .. first + count - 1 of total. The parts of
+// one update are queued together on the reliable channel, which delivers in
+// order, so a client simply writes each part over its list.
 typedef struct {
     uint8_t phase;
     uint32_t tick, phase_end_tick;
-    uint8_t count;
-    room_player p[HF_MAX_PLAYERS];
+    uint8_t total, first, count;
+    room_player p[HF_ROOM_PART];
 } msg_room;
 
 typedef struct {

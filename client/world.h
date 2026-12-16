@@ -59,7 +59,7 @@ typedef struct {
     int phase;
     uint32_t phase_end_tick;
     int player_count;
-    world_player players[HF_MAX_PLAYERS];
+    world_player players[HF_MAX_ROOM];
 
     int have_board;
     sim_arena arena;

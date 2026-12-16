@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-  MSG, POS_SCALE, decode, encodeBye, encodeHello, encodeInput, encodePing, encodeReady, isGone, messages, tileOrder,
+  MSG, POS_SCALE, PROTOCOL_VERSION, decode, encodeBye, encodeHello, encodeInput, encodePing, encodeReady, isGone, messages, tileOrder,
 } from '../web/protocol.js';
 
 const file = process.argv[2] ?? 'build/golden.bin';
@@ -20,7 +20,7 @@ gone[81] = 0x20;
 const expected = [
   {
     type: MSG.HELLO,
-    value: { version: 3, kind: 1, resumeToken: 0x0123456789abcdefn, name: '小明' },
+    value: { version: PROTOCOL_VERSION, kind: 1, resumeToken: 0x0123456789abcdefn, name: '小明' },
     encode: () => encodeHello({ kind: 1, resumeToken: 0x0123456789abcdefn, name: '小明' }),
   },
   { type: MSG.READY, value: { ready: 1 }, encode: () => encodeReady(true) },
@@ -39,7 +39,7 @@ const expected = [
   {
     type: MSG.ROOM,
     value: {
-      phase: 2, tick: 1000, phaseEndTick: 0,
+      phase: 2, tick: 1000, phaseEndTick: 0, total: 2, first: 0,
       players: [
         { id: 7, color: 3, flags: 7, place: 0, name: '小明' },
         { id: 9, color: 1, flags: 4, place: 2, name: 'Bot-01' },

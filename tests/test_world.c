@@ -70,7 +70,7 @@ int main(void)
     world_apply_event(&w, buf, welcome(7, 100), 0);
     CHECK(w.welcomed && w.me == 7 && !w.have_board);
 
-    msg_room room = {.phase = PHASE_PLAYING, .tick = 100, .count = 1};
+    msg_room room = {.phase = PHASE_PLAYING, .tick = 100, .total = 1, .count = 1};
     room.p[0] = (room_player){.id = 7, .color = 3, .flags = RP_READY | RP_ALIVE | RP_CONNECTED};
     strcpy(room.p[0].name, "me");
     wb_init(&wb, buf, sizeof buf);

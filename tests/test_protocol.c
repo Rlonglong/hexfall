@@ -57,17 +57,28 @@ static void test_roundtrips(void)
         CHECK(in.s[i].seq == in2.s[i].seq && in.s[i].mx == in2.s[i].mx && in.s[i].mz == in2.s[i].mz &&
               in.s[i].buttons == in2.s[i].buttons);
 
-    msg_room room = {.phase = PHASE_PLAYING, .tick = 77, .phase_end_tick = 99, .count = HF_MAX_PLAYERS};
-    for (int i = 0; i < HF_MAX_PLAYERS; i++) {
-        room.p[i] = (room_player){.id = (uint16_t)(i + 1), .color = (uint8_t)i, .flags = RP_READY, .place = 0};
+    // The second part of a full room: players 33 to 64.
+    msg_room room = {.phase = PHASE_PLAYING, .tick = 77, .phase_end_tick = 99, .total = HF_MAX_ROOM,
+                     .first = HF_ROOM_PART, .count = HF_ROOM_PART};
+    for (int i = 0; i < HF_ROOM_PART; i++) {
+        room.p[i] = (room_player){.id = (uint16_t)(i + 33), .color = (uint8_t)i, .flags = RP_WAITING, .place = 0};
         memset(room.p[i].name, 'x', HF_NAME_MAX);  // longest possible names must still fit
     }
     wb_init(&w, buf, sizeof buf);
     hf_put_room(&w, &room);
+    CHECK(!w.overflow && w.len <= HF_MAX_MSG);
     p = only_message(&w, MSG_ROOM);
     msg_room room2;
     CHECK(hf_get_room(&p, &room2));
-    CHECK(room2.count == HF_MAX_PLAYERS && room2.p[31].id == 32 && strlen(room2.p[31].name) == HF_NAME_MAX);
+    CHECK(room2.total == HF_MAX_ROOM && room2.first == HF_ROOM_PART && room2.count == HF_ROOM_PART);
+    CHECK(room2.p[31].id == 64 && room2.p[31].flags == RP_WAITING && strlen(room2.p[31].name) == HF_NAME_MAX);
+
+    // A part that reaches past the room is refused.
+    room.total = HF_ROOM_PART + 1;
+    wb_init(&w, buf, sizeof buf);
+    hf_put_room(&w, &room);
+    p = only_message(&w, MSG_ROOM);
+    CHECK(!hf_get_room(&p, &room2));
 
     msg_snapshot snap = {.tick = 123456, .ack_input = 4321, .count = HF_MAX_PLAYERS};
     for (int i = 0; i < HF_MAX_PLAYERS; i++)

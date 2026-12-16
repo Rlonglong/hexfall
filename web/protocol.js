@@ -5,8 +5,10 @@
 // Every multi-byte field is big-endian, which is DataView's default, and
 // 64-bit fields are BigInt. `make test` checks this file against the C encoder.
 
-export const PROTOCOL_VERSION = 3;
-export const MAX_PLAYERS = 32;
+export const PROTOCOL_VERSION = 4;
+export const MAX_PLAYERS = 32; // in one round
+export const MAX_ROOM = 64;
+export const ROOM_PART = 32; // players per ROOM message
 export const NAME_MAX = 24;
 export const INPUT_REDUNDANCY = 4;
 export const POS_SCALE = 100;
@@ -20,9 +22,9 @@ export const MSG = Object.freeze({
 export const CLIENT_KIND = Object.freeze({ DESKTOP: 0, PHONE: 1, BOT: 2 });
 export const PHASE = Object.freeze({ LOBBY: 0, COUNTDOWN: 1, PLAYING: 2, RESULT: 3 });
 export const ERROR_CODE = Object.freeze({ VERSION: 1, FULL: 2, KICKED: 3 });
-export const BTN = Object.freeze({ JUMP: 1, DIVE: 2, SHOVE: 4 });
+export const BTN = Object.freeze({ JUMP: 1, DIVE: 2, SHOVE: 4, SPRINT: 8 });
 export const SNAP_FLAG = Object.freeze({ GROUNDED: 1, ALIVE: 2, DIVING: 4, DOWN: 8, SHOVING: 16 });
-export const RP = Object.freeze({ READY: 1, ALIVE: 2, CONNECTED: 4 });
+export const RP = Object.freeze({ READY: 1, ALIVE: 2, CONNECTED: 4, WAITING: 8 });
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -173,7 +175,7 @@ export function decode(type, r) {
     case MSG.PONG:
       return { clientMs: r.u32(), serverMs: r.u32() };
     case MSG.ROOM: {
-      const room = { phase: r.u8(), tick: r.u32(), phaseEndTick: r.u32(), players: [] };
+      const room = { phase: r.u8(), tick: r.u32(), phaseEndTick: r.u32(), total: r.u8(), first: r.u8(), players: [] };
       for (let n = r.u8(); n > 0; n--)
         room.players.push({ id: r.u16(), color: r.u8(), flags: r.u8(), place: r.u8(), name: r.str() });
       return room;

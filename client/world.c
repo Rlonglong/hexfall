@@ -114,9 +114,9 @@ void world_apply_event(world *w, const uint8_t *msg, size_t len, uint64_t now_ms
         w->phase = m.phase;
         w->phase_end_tick = m.phase_end_tick;
         w->arena.armed_tick = m.phase == PHASE_PLAYING ? m.phase_end_tick : 0;  // the floor holds until then
-        w->player_count = m.count;
+        w->player_count = m.total;  // a room over HF_ROOM_PART comes in parts, each over its stretch
         for (int i = 0; i < m.count; i++) {
-            world_player *wp = &w->players[i];
+            world_player *wp = &w->players[m.first + i];
             wp->id = m.p[i].id;
             wp->color = m.p[i].color;
             wp->flags = m.p[i].flags;
