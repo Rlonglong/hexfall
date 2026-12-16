@@ -9,8 +9,7 @@ const float SIM_LAYER_Y[SIM_LAYERS] = {0.0f, -12.0f, -24.0f};
 #define GRAVITY 40.0f
 #define JUMP_SPEED 13.0f
 #define ACCEL_GROUND 34.0f
-#define BUILD_UP 0.5f       // per second, from SIM_MAX_SPEED to SIM_SPRINT_FROM
-#define SPRINT_ACCEL 10.0f  // per second, from SIM_SPRINT_FROM to SIM_SPRINT_SPEED
+#define SPRINT_ACCEL 10.0f  // per second, from SIM_MAX_SPEED to SIM_SPRINT_SPEED
 #define DIVE_SPEED 12.0f
 #define DIVE_LIFT 5.0f       // a dive goes up at least this fast
 #define SLIDE_FRICTION 24.0f // per second, on the belly: 12 slides to a stop in 0.5 s
@@ -160,19 +159,31 @@ void sim_body_spawn(sim_body *b, float x, float z)
 }
 
 // How fast the stick asks to go, given how fast the bean already goes its
-// way. The velocity is all the state a sprint has, so a snapshot carries it
-// and a prediction replays it like any other motion. `len` is the stick's
-// tilt, 0..1, and (mx, mz) the stick.
-static float wanted_speed(const sim_body *b, float mx, float mz, float len)
+// way: with sprint held at full tilt, a little faster every tick up to
+// SIM_SPRINT_SPEED. The velocity is all the state a sprint has, so a
+// snapshot carries it and a prediction replays it like any other motion.
+// `len` is the stick's tilt, 0..1, and (mx, mz) the stick.
+static float wanted_speed(const sim_body *b, float mx, float mz, float len, int sprint)
 {
     float want = len * SIM_MAX_SPEED;
-    if (len < 0.9f)
+    if (!sprint || len < 0.9f)
         return want;
     float along = (b->vx * mx + b->vz * mz) / len;
     if (along < want - 0.25f)
         return want;  // not up to speed yet, or heading somewhere else
-    float gain = along < SIM_SPRINT_FROM ? BUILD_UP : SPRINT_ACCEL;
-    return fminf(fmaxf(along, want) + gain * DT, SIM_SPRINT_SPEED);
+    return fminf(fmaxf(along, want) + SPRINT_ACCEL * DT, SIM_SPRINT_SPEED);
+}
+
+// The stick the way the bean is moving, and sprint held if it goes faster
+// than a run: most of the time, what that player is still pressing.
+sim_input sim_guess_input(const sim_body *b)
+{
+    float speed = sqrtf(b->vx * b->vx + b->vz * b->vz);
+    return (sim_input){
+        .mx = b->vx / SIM_MAX_SPEED,
+        .mz = b->vz / SIM_MAX_SPEED,
+        .sprint = speed > SIM_MAX_SPEED + 0.25f,
+    };
 }
 
 // Where a dive or a shove goes: on the floor the way the stick points, if
@@ -227,7 +238,7 @@ void sim_body_step(sim_body *b, const sim_input *in, sim_arena *a, uint32_t tick
     // floor, whatever the player (or the camera) does on the way. Lying
     // down, it slides to a stop.
     if (b->grounded && b->move == MOVE_NONE) {
-        float accel = ACCEL_GROUND * DT, want = wanted_speed(b, mx, mz, fminf(len, 1.0f));
+        float accel = ACCEL_GROUND * DT, want = wanted_speed(b, mx, mz, fminf(len, 1.0f), in->sprint);
         float tx = len > 0 ? mx / fminf(len, 1.0f) * want : 0, tz = len > 0 ? mz / fminf(len, 1.0f) * want : 0;
         b->vx += clampf(tx - b->vx, -accel, accel);
         b->vz += clampf(tz - b->vz, -accel, accel);

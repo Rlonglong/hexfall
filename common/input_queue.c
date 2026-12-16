@@ -41,7 +41,7 @@ sim_input inputq_next(inputq *iq)
         iq->len--;
         iq->applied = iq->current.seq;
     } else {
-        iq->current.buttons = 0;
+        iq->current.buttons &= BTN_SPRINT;  // nothing new: the stick and a held sprint stay, a press does not
     }
     return inputq_to_sim(&iq->current);
 }
@@ -54,5 +54,6 @@ sim_input inputq_to_sim(const input_sample *s)
         .jump = (s->buttons & BTN_JUMP) != 0,
         .dive = (s->buttons & BTN_DIVE) != 0,
         .shove = (s->buttons & BTN_SHOVE) != 0,
+        .sprint = (s->buttons & BTN_SPRINT) != 0,
     };
 }

@@ -272,6 +272,8 @@ static void bot_tick(bot *b)
             int beyond = floor_at(b, b->x + dx * 4.4f, b->z + dz * 4.4f);
             if ((ahead < 0 && beyond >= 0) || hf_random01() < 0.006)
                 buttons |= BTN_JUMP;
+            if (ahead >= 0 && floor_at(b, b->x + dx * 6.0f, b->z + dz * 6.0f) >= 0)
+                buttons |= BTN_SPRINT;  // a clear run ahead
         } else if (!b->down && b->vy < 0) {
             // Coming down short of the floor, with floor further on: dive for it.
             float speed = hypotf(b->vx, b->vz), fx = speed > 1 ? b->vx / speed : dx, fz = speed > 1 ? b->vz / speed : dz;

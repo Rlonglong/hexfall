@@ -262,18 +262,18 @@ static float speed_of(const sim_body *b) { return sqrtf(b->vx * b->vx + b->vz * 
 
 // Runs straight up the middle of the top floor (it is all tiles from
 // z = -24 to 24) for `ticks`, then jumps if asked; returns where it lands.
-static float run_and_jump(sim_body *b, int ticks, int jump)
+static float run_and_jump(sim_body *b, int ticks, int jump, int sprint)
 {
     static sim_arena a;
     sim_arena_reset(&a);
     sim_body_spawn(b, 0, -23);
-    sim_input run = {.mz = 1};
+    sim_input run = {.mz = 1, .sprint = sprint};
     uint32_t tick = 1;
     for (; (int)tick <= ticks; tick++)
         sim_body_step(b, &run, &a, tick, NULL, NULL);
     if (!jump)
         return b->z;
-    sim_input up = {.mz = 1, .jump = 1};
+    sim_input up = {.mz = 1, .jump = 1, .sprint = sprint};
     float z0 = b->z;
     sim_body_step(b, &up, &a, tick++, NULL, NULL);
     while (!b->grounded && b->alive)
@@ -284,10 +284,11 @@ static float run_and_jump(sim_body *b, int ticks, int jump)
 static void test_sprint(void)
 {
     sim_body b;
-    // Running builds up for about a second, then breaks into a sprint.
-    run_and_jump(&b, 30, 0);
-    CHECK(speed_of(&b) >= SIM_MAX_SPEED && speed_of(&b) < SIM_SPRINT_FROM);
-    run_and_jump(&b, 60, 0);
+    // Running alone stays at running speed, however long it goes on; with
+    // sprint held the bean is at full sprint a third of a second later.
+    run_and_jump(&b, 90, 0, 0);
+    CHECK(fabsf(speed_of(&b) - SIM_MAX_SPEED) < 0.01f);
+    run_and_jump(&b, 30, 0, 1);
     CHECK(fabsf(speed_of(&b) - SIM_SPRINT_SPEED) < 0.01f);
 
     // Turning away ends it: a quarter turn, and a third of a second later
@@ -302,7 +303,7 @@ static void test_sprint(void)
 
     // A jump keeps the speed it took off with: from a sprint it goes about
     // as far as 11/8 of one from a run.
-    float run = run_and_jump(&b, 10, 1), sprint = run_and_jump(&b, 60, 1);
+    float run = run_and_jump(&b, 10, 1, 0), sprint = run_and_jump(&b, 30, 1, 1);
     CHECK(run > 4.5f && sprint > run * 1.3f);
     printf("jump from a run %.1f units, from a sprint %.1f\n", run, sprint);
 }
@@ -337,7 +338,7 @@ static void test_dive_and_shove(void)
 
     // In the air, once, the way it is going: a dive at the top of a jump
     // from a run goes further than the jump alone.
-    float jump = run_and_jump(&b, 10, 1);
+    float jump = run_and_jump(&b, 10, 1, 0);
     sim_arena_reset(&a);
     sim_body_spawn(&b, 0, -23);
     for (t = 1; t <= 10; t++)

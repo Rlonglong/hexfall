@@ -14,10 +14,11 @@
 //     the start of a round. Below the last floor is the slime; reaching it
 //     means elimination.
 //
-//     Running straight at full tilt builds up past SIM_MAX_SPEED for about a
-//     second, then breaks into a sprint up to SIM_SPRINT_SPEED; turning away,
-//     letting go or bumping into someone ends it. A jump keeps the speed it
-//     took off with, so a sprinting jump goes furthest.
+//     Running at full tilt with sprint held speeds the bean up past
+//     SIM_MAX_SPEED to SIM_SPRINT_SPEED in about a third of a second; letting
+//     go of sprint or the stick, turning away or bumping into someone ends it.
+//     A jump keeps the speed it took off with, so a sprinting jump goes
+//     furthest.
 //
 //     A dive throws the bean forward: on the floor the way the stick points
 //     (or it faces), in the air the way it faces, which is the one thing that
@@ -41,8 +42,8 @@
 #define SIM_BODY_RADIUS 0.9f
 #define SIM_SLIME_Y (-34.0f)
 #define SIM_MAX_SPEED 8.0f     // running speed; what the stick asks for at full tilt
-#define SIM_SPRINT_FROM 8.5f   // built up to this, the sprint kicks in...
-#define SIM_SPRINT_SPEED 11.0f // ...up to this
+#define SIM_SPRINT_FROM 8.5f   // faster than this looks like a sprint...
+#define SIM_SPRINT_SPEED 11.0f // ...which goes up to this
 
 #define SIM_DOWN_TICKS 15      // lying down after a dive, 0.5 s
 #define SIM_SHOVE_SWING 6      // ticks a shove is shown; it pushes on the first
@@ -66,7 +67,8 @@ typedef struct {
 
 typedef struct {
     float mx, mz;  // world-space direction, length <= 1
-    int jump, dive, shove;
+    int jump, dive, shove;  // pressed this tick
+    int sprint;             // held
 } sim_input;
 
 typedef struct {
@@ -91,6 +93,7 @@ int sim_arena_tick(sim_arena *a, uint32_t tick);  // touched tiles whose time is
 
 void sim_spawn_point(int i, int n, float *x, float *z);
 void sim_body_spawn(sim_body *b, float x, float z);
+sim_input sim_guess_input(const sim_body *b);  // what someone whose keys we cannot see is assumed to press
 void sim_body_step(sim_body *b, const sim_input *in, sim_arena *a, uint32_t tick, sim_touch_fn fn,
                    void *ctx);
 void sim_shoves(sim_body **bodies, int n);  // after every body has stepped, before sim_separate

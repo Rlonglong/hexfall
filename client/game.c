@@ -35,6 +35,7 @@
 #define INPUT_PERIOD (1.0 / SIM_TICK_HZ)
 #define TURN_PER_PIXEL 0.004f  // camera turn per pixel of mouse movement, radians
 #define TURN_PER_SECOND 2.2f   // camera turn while Q or E is held
+#define DOUBLE_TAP_MS 300      // W twice within this, then held: sprint
 #define PITCH_MIN 0.15f        // the chase camera, from nearly level...
 #define PITCH_MAX 1.0f         // ...to looking steeply down
 
@@ -76,6 +77,21 @@ static void send_ready(net_thread *net, int ready)
 // always "away from the camera". The server wants world directions, so the
 // stick is turned by the camera's angle; what it means then no longer
 // depends on the camera.
+// W (or the up arrow) tapped twice within DOUBLE_TAP_MS and held: a
+// sprint, until it is let go.
+static int sprint_held(uint64_t now_ms)
+{
+    static uint64_t tapped_ms;
+    static int on;
+    if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP)) {
+        on = tapped_ms && now_ms - tapped_ms <= DOUBLE_TAP_MS;
+        tapped_ms = now_ms;
+    }
+    if (!IsKeyDown(KEY_W) && !IsKeyDown(KEY_UP))
+        on = 0;
+    return on;
+}
+
 static input_sample read_keys(float yaw, uint8_t pressed)
 {
     float x = 0, z = 0;  // x: right on screen, z: toward the camera
@@ -96,7 +112,7 @@ static input_sample read_keys(float yaw, uint8_t pressed)
     return (input_sample){
         .mx = (int8_t)lrintf(wx * 127),
         .mz = (int8_t)lrintf(wz * 127),
-        .buttons = pressed,
+        .buttons = (uint8_t)(pressed | (sprint_held(hf_now_ms()) ? BTN_SPRINT : 0)),
     };
 }
 
@@ -127,10 +143,11 @@ static input_sample send_input(net_thread *net, input_state *in, input_sample ke
 // the middle when far out.
 static input_sample autopilot(const predict *pr, uint8_t *pressed)
 {
-    static int frames;
+    static int frames, sprint;
     static float x, z;
     if (--frames <= 0) {
         frames = 20 + (int)(hf_random01() * 60);
+        sprint = hf_random01() < 0.5;
         float a = (float)(hf_random01() * 6.2831853);
         x = sinf(a);
         z = cosf(a);
@@ -143,10 +160,11 @@ static input_sample autopilot(const predict *pr, uint8_t *pressed)
     return (input_sample){
         .mx = (int8_t)lrintf(x * 127),
         .mz = (int8_t)lrintf(z * 127),
-        .buttons = *pressed |= hf_random01() < 0.01    ? BTN_JUMP
-                               : hf_random01() < 0.004 ? BTN_DIVE
-                               : hf_random01() < 0.01  ? BTN_SHOVE
-                                                       : 0,
+        .buttons = (uint8_t)((*pressed |= hf_random01() < 0.01    ? BTN_JUMP
+                                          : hf_random01() < 0.004 ? BTN_DIVE
+                                          : hf_random01() < 0.01  ? BTN_SHOVE
+                                                                  : 0) |
+                             (sprint ? BTN_SPRINT : 0)),
     };
 }
 
@@ -377,7 +395,7 @@ int main(int argc, char **argv)
             if (st.state == NET_CONNECTED) {
                 input_sample sent = send_input(net, &in, keys);
                 predict_input(&pr, &w, &sent);  // our bean moves now, not when the server says so
-                keys.buttons = 0;
+                keys.buttons &= BTN_SPRINT;     // a press goes out once; a held sprint stays
             }
             in.carry -= INPUT_PERIOD;
         }

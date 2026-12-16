@@ -287,7 +287,7 @@ static void guess(interp_view *v, const interp *ip, const world_snapshot *a, dou
             before[i] = now[i];
             sim_input in = {0};
             if (ip->guess == GUESS_KEEP)
-                in = (sim_input){.mx = now[i].vx / SIM_MAX_SPEED, .mz = now[i].vz / SIM_MAX_SPEED};
+                in = sim_guess_input(&now[i]);
             sim_body_step(&now[i], &in, &board, a->tick + (uint32_t)k, NULL, NULL);
         }
     }

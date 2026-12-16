@@ -47,12 +47,6 @@ static void mark(predict *pr, const sim_body *b, uint32_t tick)
     }
 }
 
-// What another player is assumed to press: the stick as they were moving.
-static sim_input guess_for(const sim_body *b)
-{
-    return (sim_input){.mx = b->vx / SIM_MAX_SPEED, .mz = b->vz / SIM_MAX_SPEED};
-}
-
 // Tick `tick` of the server's game as far as we can tell: our bean with our
 // input, the others with the guess, each moved in the server's order, then
 // everybody pushed apart. The server lets tiles fall after moving
@@ -67,7 +61,7 @@ static void step_world(predict *pr, const world *w, sim_body *me, predict_other 
     int n = 0;
     for (int i = 0; i <= pr->other_count; i++) {
         sim_body *b = i == pr->me_slot ? me : &others[i < pr->me_slot ? i : i - 1].body;
-        sim_input g = b == me ? *in : guess_for(b);
+        sim_input g = b == me ? *in : sim_guess_input(b);
         sim_body_step(b, &g, &board, tick, NULL, NULL);
         if (b->alive)
             moved[n++] = b;
