@@ -1249,9 +1249,9 @@ static void draw_hud(const world *w, const interp_view *v, const net_status *st,
         pill(what, 20, SIGNAL, WHITE);
     }
 
-    const char *keys = w->phase == PHASE_LOBBY ? "ENTER ready   F1 network"
-                       : opt->mouse_look ? "WASD move   SPACE jump   LEFT CLICK shove   RIGHT CLICK dive   ESC free the mouse   C camera   F1 network"
-                                         : "WASD move   SPACE jump   F shove   SHIFT dive   click to turn with the mouse   C camera   F1 network";
+    const char *keys = w->phase == PHASE_LOBBY ? "ENTER ready   TAB network"
+                       : opt->mouse_look ? "WASD move   SPACE jump   LEFT CLICK shove   RIGHT CLICK dive   ESC free the mouse   C camera   TAB network"
+                                         : "WASD move   SPACE jump   F shove   SHIFT dive   click to turn with the mouse   C camera   TAB network";
     float kw = text_width(keys, 13);
     box(sw - kw - 34, sh - 40, kw + 18, 26, 4, BOOTH);
     text(keys, sw - kw - 25, sh - 34, 13, FG);

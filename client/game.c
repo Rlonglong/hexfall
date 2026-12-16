@@ -352,7 +352,7 @@ int main(int argc, char **argv)
             in.pressed |= BTN_DIVE;
         if (IsKeyPressed(KEY_F))
             in.pressed |= BTN_SHOVE;
-        if (IsKeyPressed(KEY_F1))
+        if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_F1))  // F1 is often taken by the system
             opt.show_network = !opt.show_network;
         if (IsKeyPressed(KEY_C))
             opt.overview = !opt.overview;

@@ -70,7 +70,7 @@ The main thread runs one loop per frame, in this order:
 
 What the renderer adds is cosmetic only: the camera follows our bean (C switches to a view of the whole floor), beans turn smoothly and lean when they run, touched tiles shake, a bean that breaks into a sprint kicks up a ring of dust and runs leaning right into it, stretched out, with dust under its feet and the air streaming past (and for our own the lens widens), a diving bean tips flat and flies face down, lands with a splash of dust, slides on its belly and gets up just before it can move again, and a shoving bean lunges and punches out a pair of boxing mitts while a fan of air flies ahead, and falling tiles and knock-outs throw a few particles. Floors above the one being watched fade out. Our own name tag is always shown; of the others, only the four nearest on the same floor (or, while watching, nearest to where the camera looks), so a full room stays readable. Player names may use any script: the font atlas is rebuilt when a name brings characters it does not have yet. The font is found on the system (macOS and common Linux paths) or set with `HEXFALL_FONT`; without one, raylib's built-in font is used.
 
-The network panel (F1) shows the connection state, round-trip time and jitter, clock sync, packet and resend counts, and, from step 2 on, how snapshots arrive and how the screen copes.
+The network panel (Tab, or F1 where the system leaves that key to the game) shows the connection state, round-trip time and jitter, clock sync, packet and resend counts, and, from step 2 on, how snapshots arrive and how the screen copes.
 
 ## Step 2: interpolation
 
