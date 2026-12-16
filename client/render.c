@@ -1405,7 +1405,7 @@ static void draw_lobby(const world *w, const render_options *opt)
             continue;
         connected++;
         waiting += (p->flags & RP_WAITING) != 0;
-        if (!(p->flags & RP_READY) && p->id != w->me) {
+        if (!(p->flags & RP_READY) && !(p->flags & RP_WAITING) && p->id != w->me) {  // who sits out holds nothing up
             unready++;
             if (nslow < 3)
                 slow[nslow++] = p->name;
