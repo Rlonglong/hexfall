@@ -281,7 +281,8 @@ int main(int argc, char **argv)
     render_options opt = {.show_network = 1, .pitch = 0.55f};
     uint64_t snap_cursor = 0, used_seen = 0, start_ms = hf_now_ms();
     uint32_t sessions_seen = 0;
-    int ready_sent_in_lobby = 0, ignore_mouse = 0;
+    int ready_sent_in_lobby = 0, ignore_mouse = 0, phase_seen = -1;
+    uint64_t result_from_ms = 0;
 
     while (!WindowShouldClose()) {
         uint64_t now_ms = hf_now_ms();
@@ -316,7 +317,25 @@ int main(int argc, char **argv)
 
         // 2. Keyboard and mouse. Inputs go out at the server's tick rate, whatever the frame rate.
         float dt = GetFrameTime();
-        if (!opt.mouse_look && IsWindowFocused() && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        // The last round's standings come up when it ends and stay, through
+        // the lobby that follows, until a click, ENTER or SPACE. That press
+        // only closes them: no shove, no jump, no ready, no grabbing the
+        // mouse. A new countdown closes them by itself.
+        if (w.phase != phase_seen) {
+            phase_seen = w.phase;
+            if (w.phase == PHASE_RESULT) {
+                opt.result_open = 1;
+                result_from_ms = now_ms;
+            } else if (w.phase == PHASE_COUNTDOWN || w.phase == PHASE_PLAYING) {
+                opt.result_open = 0;
+            }
+        }
+        int closed_board = opt.result_open && now_ms - result_from_ms >= RESULT_BOARD_DELAY_MS &&
+                           (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_ENTER) ||
+                            IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE));
+        if (closed_board) {
+            opt.result_open = 0;  // and that press is spent
+        } else if (!opt.mouse_look && IsWindowFocused() && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             DisableCursor();  // this click only takes the mouse; the next ones shove
             opt.mouse_look = 1;
             ignore_mouse = 2;  // the pointer is moved to the middle: not a turn
@@ -349,7 +368,7 @@ int main(int argc, char **argv)
             bad_network = (bad_network + 1) % BAD_NETWORK_COUNT;
             net_set_inbound(net, BAD_NETWORKS[bad_network]);
         }
-        if (IsKeyPressed(KEY_SPACE))
+        if (IsKeyPressed(KEY_SPACE) && !closed_board)
             in.pressed |= BTN_JUMP;
         if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_LEFT_SHIFT) || IsKeyPressed(KEY_RIGHT_SHIFT))
             in.pressed |= BTN_DIVE;
@@ -362,7 +381,7 @@ int main(int argc, char **argv)
         if (w.phase != PHASE_LOBBY)
             ready_sent_in_lobby = 0;
         if (w.welcomed && w.phase == PHASE_LOBBY) {
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+            if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !closed_board) {
                 send_ready(net, !opt.ready);
             } else if (auto_ready && !opt.ready && !ready_sent_in_lobby) {
                 send_ready(net, 1);
