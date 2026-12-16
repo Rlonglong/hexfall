@@ -1591,11 +1591,13 @@ static void draw_standings(const world *w, uint64_t now_ms, float t)
         }
     }
     float hint_y = sh - 84;
+    // How to go on: an amber pill, gently breathing, that nothing behind it can swallow.
     const char *go = "CLICK or ENTER to continue";
-    float pulse = 0.6f + 0.4f * sinf(t * 3.5f), ga = clampf((since - 1.0f) / 0.3f, 0, 1);
-    float gw = label_width(go, 16);
-    box((sw - gw) / 2 - 16, hint_y - 7, gw + 32, 30, 15, faded(BOOTH, 0.8f * ga));
-    label(go, (sw - gw) / 2, hint_y, 16, faded(AMBER, pulse * ga));
+    float ga = clampf((since - 1.0f) / 0.3f, 0, 1), breathe = 0.5f + 0.5f * sinf(t * 3.5f);
+    float gs = 18, gw = label_width(go, gs), grow = 4 * breathe;
+    box((sw - gw) / 2 - 20 - grow, hint_y - 9 - grow / 2, gw + 40 + 2 * grow, gs + 18 + grow, (gs + 18 + grow) / 2,
+        faded(AMBER, (0.85f + 0.15f * breathe) * ga));
+    label(go, (sw - gw) / 2, hint_y, gs, faded(AMBER_INK, ga));
 }
 
 static void pill(const char *s, float y, Color bg, Color fg)
