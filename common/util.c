@@ -2,9 +2,11 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#include <shellapi.h>
 #else
 #include <time.h>
 #include <unistd.h>
@@ -44,6 +46,44 @@ static void clock_text(char *out, size_t cap)
     snprintf(out, cap, "%02d:%02d:%02d.%03d", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
 }
 
+static char *utf8_of(const wchar_t *w)  // malloc'd, or NULL
+{
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    char *s = n > 0 ? malloc((size_t)n) : NULL;
+    if (s && WideCharToMultiByte(CP_UTF8, 0, w, -1, s, n, NULL, NULL) <= 0) {
+        free(s);
+        s = NULL;
+    }
+    return s;
+}
+
+void hf_utf8_args(int *argc, char ***argv)
+{
+    SetConsoleOutputCP(CP_UTF8);
+    int n;
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &n);  // the command line as it was typed
+    if (!wide)
+        return;
+    char **out = calloc((size_t)n + 1, sizeof *out);
+    for (int i = 0; out && i < n; i++)
+        if (!(out[i] = utf8_of(wide[i])))
+            out = NULL;  // keep the arguments we were given; a few bytes leak, once
+    LocalFree(wide);
+    if (out) {  // kept for the whole run, like the arguments it replaces
+        *argc = n;
+        *argv = out;
+    }
+}
+
+const char *hf_getenv_utf8(const char *name)
+{
+    wchar_t wname[64], value[256];
+    if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, 64) <= 0)
+        return NULL;
+    DWORD n = GetEnvironmentVariableW(wname, value, 256);
+    return n > 0 && n < 256 ? utf8_of(value) : NULL;  // kept for the whole run, like getenv's
+}
+
 #else
 
 uint64_t hf_now_us(void)
@@ -65,6 +105,14 @@ static void clock_text(char *out, size_t cap)
     localtime_r(&ts.tv_sec, &tm);
     snprintf(out, cap, "%02d:%02d:%02d.%03ld", tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000);
 }
+
+void hf_utf8_args(int *argc, char ***argv)
+{
+    (void)argc;
+    (void)argv;
+}
+
+const char *hf_getenv_utf8(const char *name) { return getenv(name); }
 
 #endif
 

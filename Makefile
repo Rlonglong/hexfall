@@ -52,7 +52,7 @@ $(WIN_DIR)/hexfall-client.exe: client/game.c client/render.c $(WORLD) $(NETTHR) 
 	@test -f "$(RAYLIB_WIN)/lib/libraylib.a" || { echo "RAYLIB_WIN must point at the unpacked raylib-5.5_win64_mingw-w64"; exit 1; }
 	mkdir -p $(WIN_DIR)
 	$(WIN_CC) $(CPPFLAGS) -I"$(RAYLIB_WIN)/include" $(CFLAGS) -s -o $@ client/game.c client/render.c $(WORLD) $(NETTHR) \
-	    $(COMMON) -L"$(RAYLIB_WIN)/lib" -lraylib -lopengl32 -lgdi32 -lwinmm -lws2_32 -lbcrypt -static -pthread -lm
+	    $(COMMON) -L"$(RAYLIB_WIN)/lib" -lraylib -lopengl32 -lgdi32 -lwinmm -lws2_32 -lbcrypt -lshell32 -static -pthread -lm
 
 $(WIN_DIR)/play.bat: client/play.bat
 	mkdir -p $(WIN_DIR)

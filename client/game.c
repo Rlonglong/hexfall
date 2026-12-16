@@ -205,8 +205,11 @@ static void usage(const char *argv0)
 
 int main(int argc, char **argv)
 {
+    hf_utf8_args(&argc, &argv);
     const char *host = "127.0.0.1", *port = "8080";
-    const char *name = getenv("USER") ? getenv("USER") : getenv("USERNAME") ? getenv("USERNAME") : "player";
+    const char *name = hf_getenv_utf8("USER") ? hf_getenv_utf8("USER")
+                       : hf_getenv_utf8("USERNAME") ? hf_getenv_utf8("USERNAME")
+                                                    : "player";
     int auto_ready = 0, auto_keys = 0, shots = 0, shots_taken = 0, bad_network = 0, predicting = 1;
     interp_mode mode = INTERP_ADAPTIVE;
     interp_guess guess = GUESS_KEEP;
