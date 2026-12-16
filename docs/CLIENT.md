@@ -178,6 +178,18 @@ The player in these runs also dives and shoves now and then. A running bean move
 - `tests/stress_net.sh` (`make stress`): a server, bots, and 16 probes, each with its own network thread, which freeze for 4 seconds every round with a 48-message event queue while 5% of received packets are lost and the rest jittered. The probes check that every probe ends up connected, reliable events never arrive out of order or before the board, every stall led to a resync, and all clock offsets agree.
 - `make tsan` runs the queue test and the stress test under ThreadSanitizer. On Linux kernels with high address-space randomisation ThreadSanitizer may refuse to start ("unexpected memory mapping"); run it as `setarch $(uname -m) -R make tsan`, which disables randomisation for that command only.
 
+## Screenshots and animations
+
+The pictures in the README come from unattended runs against a local server with bots. `--screenshot FILE --after SEC` saves the window once; `--record DIR --from SEC --for SEC` saves frames 15 times a second as `DIR/frame-0001.png` and on. Saving a frame can make the next one late; a late frame leaves a gap in the numbers instead of being saved twice, so fill each gap with the frame before it, then make the animation, for example with ffmpeg:
+
+```bash
+./build/hexfall-client --auto-ready --autopilot --panel off --record frames --from 6 --for 9
+```
+
+```bash
+ffmpeg -framerate 15 -i frames/frame-%04d.png -vf "fps=12,scale=640:-1" play.gif
+```
+
 ## What the stress test found
 
 Two bugs that unit tests did not catch, both now covered by the stress test:

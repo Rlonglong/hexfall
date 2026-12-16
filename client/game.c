@@ -36,6 +36,7 @@
 #define TURN_PER_PIXEL 0.004f  // camera turn per pixel of mouse movement, radians
 #define TURN_PER_SECOND 2.2f   // camera turn while Q or E is held
 #define DOUBLE_TAP_MS 300      // W twice within this, then held: sprint
+#define RECORD_FPS 15          // --record: frames a second
 #define PITCH_MIN 0.15f        // the chase camera, from nearly level...
 #define PITCH_MAX 1.0f         // ...to looking steeply down
 
@@ -217,8 +218,10 @@ static void usage(const char *argv0)
             "usage: %s [--host H] [--port P] [--name NAME]\n"
             "          [--interp none|fixed|adaptive] [--guess keep|let-go|freeze] [--predict on|off]\n"
             "          [--inbound DELAY:JITTER[:LOSS%%]]\n"
-            "          [--auto-ready] [--autopilot] [--screenshot FILE --after SEC]...   (unattended checks)\n",
-            argv0);
+            "          [--panel on|off] [--camera chase|overview]\n"
+            "          [--auto-ready] [--autopilot] [--screenshot FILE --after SEC]...   (unattended checks)\n"
+            "          [--record DIR --from SEC --for SEC]   (frames for an animation, %d a second)\n",
+            argv0, RECORD_FPS);
 }
 
 int main(int argc, char **argv)
@@ -233,6 +236,9 @@ int main(int argc, char **argv)
     interp_guess guess = GUESS_KEEP;
     netsim_cfg inbound = BAD_NETWORKS[0];
     timed_shot shot[8];
+    int panel = 1, overview = 0, recorded = 0;
+    const char *record_dir = NULL;
+    double record_from = 0, record_for = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "--host") && v)
@@ -253,6 +259,16 @@ int main(int argc, char **argv)
             auto_ready = 1;
         else if (!strcmp(a, "--autopilot"))
             auto_keys = 1;
+        else if (!strcmp(a, "--panel") && v && (!strcmp(v, "on") || !strcmp(v, "off")))
+            panel = !strcmp(argv[++i], "on");
+        else if (!strcmp(a, "--camera") && v && (!strcmp(v, "chase") || !strcmp(v, "overview")))
+            overview = !strcmp(argv[++i], "overview");
+        else if (!strcmp(a, "--record") && v)
+            record_dir = argv[++i];
+        else if (!strcmp(a, "--from") && v)
+            record_from = atof(argv[++i]);
+        else if (!strcmp(a, "--for") && v)
+            record_for = atof(argv[++i]);
         else if (!strcmp(a, "--screenshot") && v && shots < 8)
             shot[shots++] = (timed_shot){argv[++i], 0};
         else if (!strcmp(a, "--after") && v && shots > 0)
@@ -296,7 +312,7 @@ int main(int argc, char **argv)
     predict_init(&pr);
     predict_set_enabled(&pr, predicting);
     input_state in = {0};
-    render_options opt = {.show_network = 1, .pitch = 0.55f};
+    render_options opt = {.show_network = panel, .overview = overview, .pitch = 0.55f};
     uint64_t snap_cursor = 0, used_seen = 0, start_ms = hf_now_ms();
     uint32_t sessions_seen = 0;
     int ready_sent_in_lobby = 0, ignore_mouse = 0, phase_seen = -1;
@@ -426,12 +442,29 @@ int main(int argc, char **argv)
         render_frame(&w, &ip, &pr, &st, &opt, now_ms);
 
         // Screenshots for unattended checks; the last one ends the program.
-        if (shots_taken < shots && (double)(now_ms - start_ms) >= shot[shots_taken].after * 1000.0) {
+        double since = (double)(now_ms - start_ms) / 1000.0;
+        if (shots_taken < shots && since >= shot[shots_taken].after) {
             Image img = LoadImageFromScreen();
             ExportImage(img, shot[shots_taken++].file);
             UnloadImage(img);
-            if (shots_taken == shots)
+            if (shots_taken == shots && !record_dir)
                 break;
+        }
+        // Frames for an animation, numbered on a fixed clock. A frame that
+        // came late leaves a gap in the numbers rather than being saved
+        // again (saving is what makes frames late); filling each gap with
+        // the frame before it plays the animation at the speed of the game.
+        if (record_dir && since >= record_from && since < record_from + record_for) {
+            int due = 1 + (int)((since - record_from) * RECORD_FPS);
+            if (recorded < due) {
+                char path[600];
+                snprintf(path, sizeof path, "%s/frame-%04d.png", record_dir, recorded = due);
+                Image img = LoadImageFromScreen();
+                ExportImage(img, path);
+                UnloadImage(img);
+            }
+        } else if (record_dir && since >= record_from + record_for && shots_taken == shots) {
+            break;
         }
     }
 
