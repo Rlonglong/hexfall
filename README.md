@@ -4,50 +4,32 @@
   <img src="docs/img/play.gif" width="640" alt="A round of Hex Fall: beans run across hexagonal floors that fall away behind them, dropping to the floor below">
 </p>
 
-A real-time multiplayer knockout game. Players run across three stacked floors of hexagonal tiles; every tile you step on falls away a moment later, and the last player standing wins.
+A knockout party game for you and your friends, each on your own computer. Everybody runs across three stacked floors of hexagonal tiles; every tile you step on falls away a moment later. Run, sprint, jump, dive and shove. The last one standing wins.
 
-The project is a study in game networking on plain sockets, with no networking libraries:
-
-- **An authoritative server in C.** Clients only send their inputs; the server runs the simulation and decides who is where, which tile fell and who is out.
-- **UDP with a hand-rolled reliability layer:** per-packet sequence numbers, a 32-bit acknowledgement history, and a retransmission timeout estimated the way TCP does it.
-- **One message format for every transport.** Desktop clients use UDP; browser clients will connect through a hand-written WebSocket server. Both speak exactly the same message bytes, and the test suite checks the C and JavaScript codecs against each other.
-
-Built as the final project for the Network Programming course at NYCU.
+Up to 64 players fit in a room, and 32 play at a time.
 
 | The lobby | The podium |
 |---|---|
 | ![The lobby with 40 players: 32 play the next round and 8 wait for the one after](docs/img/lobby.jpg) | ![After a round: the top three on a podium, hopping now and then; everybody else listed beside it](docs/img/podium.gif) |
-| A room takes up to 64 players. A round takes 32; whoever sits one out plays the next. | The top three on the podium; it stays up until you click. |
 
-![The network panel during a round on a simulated bad network: 60 to 85 ms added and 3% of packets lost](docs/img/network.jpg)
+## What you need
 
-*The network panel (Tab) on a simulated bad network: round-trip time and jitter, lost snapshots, how far in the past the other players are drawn, and how often the prediction of our own bean had to be corrected.*
+- **One computer to host,** a Mac or a Linux machine. It can play too.
+- **A computer for every player:** Windows, macOS or Linux.
+- **The same network,** such as one home Wi-Fi. No internet connection is needed once the game is installed.
 
-## Status
+## Download
 
-- [x] Server: UDP transport, reliability layer, room state machine, shared simulation
-- [x] Rooms of up to 64 players that take turns, 32 a round
-- [x] Headless bot client, which doubles as a load generator
-- [x] Fault injection (packet loss, delay, jitter) for testing and demos
-- [x] Client network thread with NTP-style clock sync, stress-tested and checked with ThreadSanitizer
-- [x] Desktop client (raylib), steps 1 to 3: plays a full round; other players are drawn between snapshots (no, a fixed or an adaptive delay), our own is predicted and reconciled with the server
-- [x] Desktop client: network panel, lobby, podium
-- [x] Windows desktop client: cross-compiled with MinGW-w64; a ready-made zip is on the [Releases](https://github.com/Rlonglong/hexfall/releases) page
-- [ ] Browser client over a hand-written WebSocket server
+### Windows
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design; [docs/PROTOCOL.md](docs/PROTOCOL.md) specifies every message; [docs/CLIENT.md](docs/CLIENT.md) covers the desktop client.
+1. Download **[hexfall-windows.zip](https://github.com/Rlonglong/hexfall/releases/latest/download/hexfall-windows.zip)**.
+2. Right-click it, choose *Extract All*, and open the `windows` folder inside.
 
-## Install
+There is nothing to install. Windows can join a game but not host one.
 
-One machine runs the server; every player runs a client. The server runs on macOS or Linux; the client on macOS, Linux and Windows. A client and a server must be built from the same version of the protocol: they refuse each other otherwise and say so.
+### macOS
 
-### Windows: download
-
-Download `hexfall-windows.zip` from the newest release on the [Releases](https://github.com/Rlonglong/hexfall/releases) page and unzip it anywhere. It holds `hexfall-client.exe`, linked statically so that nothing else has to be installed, and `play.bat`. Windows may warn about an unrecognised app the first time: choose *More info*, then *Run anyway*, and allow it through the firewall when asked.
-
-### macOS: build
-
-You need the Xcode command line tools (`xcode-select --install`) and [Homebrew](https://brew.sh/):
+Install [Homebrew](https://brew.sh/) if you do not have it, then paste these into Terminal one at a time:
 
 ```bash
 brew install raylib pkgconf
@@ -61,110 +43,92 @@ git clone https://github.com/Rlonglong/hexfall.git
 cd hexfall && make
 ```
 
-### Linux: build
+### Linux
 
-You need a C compiler, make and pkg-config (on Debian or Ubuntu, `sudo apt install build-essential pkg-config`), and [raylib](https://www.raylib.com/) 5.5 or newer for the client: install it from your distribution if it is new enough, or build it from source as the [raylib wiki](https://github.com/raysan5/raylib/wiki/Working-on-GNU-Linux) describes. Then clone and run `make` as on macOS.
-
-`make` puts everything in `build/`: `hexfall-server`, `hexfall-client`, `hexfall-bot` and `hexfall-netprobe`. Without raylib (found with `pkg-config`) the client is skipped and everything else still builds.
-
-### Windows: build the zip yourself
-
-The Windows client is cross-compiled on macOS or Linux with MinGW-w64 (`brew install mingw-w64`) against raylib's MinGW build ([raylib-5.5_win64_mingw-w64.zip](https://github.com/raysan5/raylib/releases/tag/5.5), unpacked anywhere):
+You need git, a C compiler, make, pkg-config and [raylib](https://www.raylib.com/) 5.5 or newer. On Debian or Ubuntu the first four come with:
 
 ```bash
-make windows RAYLIB_WIN=path/to/raylib-5.5_win64_mingw-w64
+sudo apt install git build-essential pkg-config
 ```
 
-That makes `build/hexfall-windows.zip`.
+If your distribution's raylib is older, [build it from source](https://github.com/raysan5/raylib/wiki/Working-on-GNU-Linux). Then run the `git clone` and `make` steps above.
 
-## Usage
+## Play
 
-### Start a server
+### 1. Host a game
+
+On the Mac or Linux machine, inside the `hexfall` folder:
 
 ```bash
-./build/hexfall-server --port 8080 --min-players 2
+./build/hexfall-server
 ```
 
-It listens on UDP port 8080 and prints the addresses other machines can use to reach it. A round starts once at least `--min-players` players are connected and all who will play it are ready. On macOS, allow incoming connections when the firewall asks; elsewhere, allow UDP port 8080 through the firewall.
+Leave it running. It prints the address the other players need, for example `--host 192.168.0.10 --port 8080`. If the system asks whether to allow incoming connections, allow them. Press Ctrl-C to stop hosting.
 
-### Join
+### 2. Join
 
-On the server's own machine:
+**On Windows,** double-click `play.bat`, then type the host's address (`192.168.0.10` in the example), press Enter for the port, and type your name. The first time, Windows may warn about an unrecognised app: choose *More info*, then *Run anyway*.
+
+**On macOS or Linux,** open another Terminal window in the `hexfall` folder. On the hosting machine itself:
 
 ```bash
-./build/hexfall-client --port 8080 --name alice
+./build/hexfall-client --name alice
 ```
 
-From another machine on the same network, give one of the addresses the server printed:
+On any other machine, add the host's address:
 
 ```bash
-./build/hexfall-client --host 192.168.0.10 --port 8080 --name bob
+./build/hexfall-client --host 192.168.0.10 --name bob
 ```
 
-On Windows, double-click `play.bat` and type the address, the port (Enter for 8080) and your name.
+### 3. Get ready
 
-In the lobby, press Enter when you are ready. The countdown starts once everybody who will play the next round is ready. When the room holds more than 32 players, the lobby marks who sits the next round out with WAIT; they need not be ready, and they watch that round and play the one after.
+Press **Enter** in the lobby. The round starts when at least two players are in and everybody who plays it is ready. With more than 32 in the room, the lobby marks who sits the next round out with WAIT; they watch it and play the one after.
+
+For the first two seconds the floor holds, so find your feet. After a round, click or press Enter to leave the podium and get ready for the next one.
 
 ### Controls
 
-| Key | Action |
+| Key | What it does |
 |---|---|
-| W A S D or the arrow keys | Move, relative to the camera |
-| W twice, then hold | Sprint, from 8 to 11 units per second |
-| Space | Jump; a jump keeps the speed it took off with |
-| F, or left click once the mouse is held | Shove whoever is in front of you |
-| Shift, or right click | Dive forward; it also steers a jump in the air |
-| Click into the window, then move the mouse | Turn the camera; Esc lets the mouse go, Q and E turn without it |
-| C | Switch between following your bean and watching the whole floor |
-| Enter | Ready (in the lobby); with Space or a click, closes the standings after a round |
-| Tab (or F1) | Network panel |
-| P, I, G | Prediction on or off; how the other players are smoothed; how a late snapshot is guessed |
-| N | Cycle through simulated bad networks, to watch the game cope |
+| W A S D or the arrow keys | Run |
+| W twice, then hold | Sprint |
+| Space | Jump |
+| Shift, or right click | Dive forward, also in mid-air |
+| F, or left click | Shove whoever is in front of you |
+| Click into the window, then move the mouse | Look around; Esc gives the mouse back |
+| Q and E | Look around without the mouse |
+| C | Watch the whole floor, or follow yourself |
+| Enter | Ready |
+| Tab | Show or hide the network panel |
 
-### Bots and a bad network
+The mouse buttons shove and dive once you have clicked into the window. If W A S D do nothing on Windows, switch the keyboard from Chinese or another input method to English.
 
-Fill the room with ten bots, which play a reasonable game:
+### Playing with bots
 
-```bash
-./build/hexfall-bot --port 8080 -n 10
-```
-
-Disturb the traffic on purpose. The server and the bot accept the same flags; the client's `--inbound` (or N during play) disturbs what it receives:
+Not enough friends around? Add ten computer players from the hosting machine:
 
 ```bash
-./build/hexfall-server --port 8080 --loss 10 --delay 40 --jitter 40
+./build/hexfall-bot -n 10
 ```
 
-### Options
+## If you cannot connect
 
-| Program | Option | What it does |
-|---|---|---|
-| server | `--port N` | UDP port, 8080 by default |
-| server | `--min-players N` | Players needed before a round can start, 2 by default |
-| server, bot | `--loss PERCENT`, `--delay MS`, `--jitter MS` | Drop and delay outgoing packets on purpose |
-| client, bot | `--host H`, `--port P` | The server, 127.0.0.1:8080 by default |
-| client | `--name NAME` | Your name; your system user name by default |
-| client | `--interp none\|fixed\|adaptive`, `--guess keep\|let-go\|freeze`, `--predict on\|off` | Start with these techniques (I, G and P change them during play) |
-| client | `--inbound DELAY:JITTER[:LOSS%]` | Disturb incoming packets |
-| client | `--panel on\|off`, `--camera chase\|overview` | Start with the network panel shown or hidden, and with this camera |
-| client | `--auto-ready`, `--autopilot`, `--screenshot FILE --after SEC`, `--record DIR --from SEC --for SEC` | Unattended runs: ready by itself, play by itself, save screenshots or frames for an animation |
-| bot | `-n COUNT`, `--name PREFIX`, `--duration SEC` | How many bots, what they are called, how long they stay |
+| What you see | What to do |
+|---|---|
+| "Connecting..." and nothing else | Check that the server is running and that you typed the address it printed. Both computers must be on the same network: two routers can hand out addresses that look alike, so compare the Wi-Fi names. Guest networks often keep computers apart. |
+| Still "Connecting..." | Allow the server through the host's firewall (UDP port 8080), and turn off any VPN. |
+| "Server: room is full" | All 64 places are taken. The game keeps trying and lets you in when one frees up. |
+| "The server runs version … please update" | You and the host have different versions. Get the newest one on both computers. |
+| "Connection lost, reconnecting..." | Wait a moment. Your place is kept for 15 seconds. |
 
-## Test
+### Playing over the internet
 
-```bash
-make test
-```
+Forward UDP port 8080 on the host's router to the hosting machine, and give your friends your public address. The game's traffic is not encrypted, so host for people and networks you trust.
 
-It runs the unit tests in C, then checks the JavaScript codec against the C one (this last step needs Node.js). `make asan` rebuilds everything with AddressSanitizer and UndefinedBehaviorSanitizer and runs the tests again, including a fuzz pass over the message decoders. `make stress` runs a server, bots and many client network threads that stall on purpose; `make tsan` runs the threaded tests under ThreadSanitizer.
+## More
 
-## Hosting a public server
+- [How to build, test and tune it](docs/DEVELOPING.md): every command-line option, the test suite, building the Windows version.
+- How it works: [architecture](docs/ARCHITECTURE.md), [network protocol](docs/PROTOCOL.md) and [desktop client](docs/CLIENT.md).
 
-1. Run the server on a machine with a public IP address, or behind a router you control.
-2. On the router, forward **UDP** port 8080 to that machine. The browser client will additionally need a TCP port.
-3. Allow the port through the host's firewall.
-4. Optionally, point a DNS `A` record at the public address so clients can use a name.
-
-Anything listening on a public port gets probed by scanners. The server drops malformed packets, caps every length it reads, and times out peers that never finish the handshake; `make asan` fuzzes the decoders. It opens a connection only once the peer has shown it receives packets at its address (an address cookie, as TCP SYN cookies do), so a forged source address can neither turn the server into an amplifier nor fill its connection slots.
-
-What it does not protect against: packets are not encrypted, so someone who can read the traffic between a player and the server (an open Wi-Fi, say) can copy that player's session token and play as them. Session tokens (64 random bits) and cookies stop attackers who cannot see the traffic.
+Hex Fall is written in C on plain UDP sockets, without a networking library. It was made for the Network Programming course at NYCU.
