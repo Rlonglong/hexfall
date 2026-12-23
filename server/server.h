@@ -8,7 +8,7 @@
 #include "protocol.h"
 #include "reliable.h"
 
-#define MAX_CONNS 64
+#define MAX_CONNS (HF_MAX_ROOM + 16)  // spare ones to tell a newcomer that the room is full, and to reconnect
 #define CONN_TIMEOUT_MS 4000       // nothing heard for this long: the connection is lost
 #define HANDSHAKE_TIMEOUT_MS 5000  // a peer that never sends HELLO
 #define RECONNECT_GRACE_MS 15000   // a lost player's slot is kept this long
